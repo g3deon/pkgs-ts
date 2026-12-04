@@ -1,15 +1,44 @@
 {
-  "out": ["./banner.png"],
+  "out": [
+    "./banner.png"
+  ],
   "width": 1500,
   "height": 500,
-  "picture": {"file": "./sea.jpg", "zoom": 0.7, "at": [0.5, 0.65], "to": [0.75, 0.5]},
-  "field": [0.44, 0.72],
+  "picture": {
+    "file": "./sea.jpg",
+    "zoom": 1.0,
+    "at": [
+      0.55,
+      0.47
+    ],
+    "to": [
+      0.8,
+      0.5
+    ]
+  },
+  "field": [
+    0.44,
+    0.72
+  ],
   "clear": 0.4,
   "cell": 32,
   "focus": 0.031,
-  "words": [0.06, 0.24, 0.44],
+  "words": [
+    0.06,
+    0.24,
+    0.44
+  ],
   "gap": 18,
-  "headline": [150, "pkgs-ts"],
-  "sub": [20, "Written once. Read the same everywhere."],
-  "glow": [36, 0.85]
+  "headline": [
+    150,
+    "pkgs-ts"
+  ],
+  "sub": [
+    20,
+    "Written once. Read the same everywhere."
+  ],
+  "glow": [
+    36,
+    0.85
+  ]
 }

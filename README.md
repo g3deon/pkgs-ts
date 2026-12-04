@@ -26,6 +26,6 @@ None yet. The first planned ones:
 
 ## Credits
 
-The banner's photograph, "Blue water ripples", is from
-[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Blue_water_ripples_(Unsplash).jpg), dedicated
-to the public domain (CC0). The banner is drawn by `g3 banner assets/banner.json`.
+The banner's photograph, "Deep blue Cozumel 2018", is from
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Deep_blue_cozumel_2018.jpg), dedicated to the
+public domain (CC0). The banner is drawn by `g3 banner assets/banner.json`.
