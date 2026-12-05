@@ -1,0 +1,113 @@
+# Test coverage of PR #1 (approvals and permissions), 2026-12-05
+
+This report covers branch `test/pr1-coverage`, based on `534858b` (g3deon/pkgs-ts#1, "feat: approvals
+and permissions, twins of the Go packages"). The branch adds test layers on top of the PR. It does not
+change anything under `packages/*/src/`: every defect below is left for the PR author to fix, and each
+one is pinned by a test that fails today and reports itself once the fix lands.
+
+## What is tested, layer by layer
+
+| Layer | approvals | permissions | Where |
+|---|---:|---:|---|
+| Unit, vectors, static differential (in the PR) | 214 passed, 9 files | 647 passed, 8 files | `packages/*/tests/*.test.ts` |
+| Blind (from the public types and specs) | 99 passed, 4 `it.fails` | 345 passed, 1 `it.fails` | `packages/*/tests/blind/` |
+| fast-check properties and regression replay | 21 passed, 7 `it.fails` | 13 passed, 2 `it.fails` | `packages/*/tests/fuzz/` |
+| **Total in `bun run check`** | **334 passed, 11 expected fail (19 files)** | **1,005 passed, 3 expected fail (19 files)** | |
+| Live Go↔TS differential (not in `check`) | 1,300,000 inputs, 0 mismatches | 1,000,000 inputs, 0 mismatches | `just fuzz-diff`, `tools/fuzz-oracle/` |
+| Benchmarks and bundle sizes (not in `check`) | 148 benchmarks × 2 runtimes | (same run) | `packages/*/bench/`, `docs/bench/` |
+
+The counts are vitest's. Permissions' 345 blind cases come from 138 `it` / `it.each` definitions once
+the tables expand.
+
+### Unit tests (already in the PR)
+
+The PR came with unit tests, the cross-language vectors, a static differential corpus generated from
+the Go twins (`fixtures/`), seeded property tests, performance and allocation tests, and tests of the
+README examples. This branch leaves them as they are.
+
+### Blind tests
+
+A separate agent wrote the blind tests without access to the implementation, its tests or its
+fixtures. It saw only the built `.d.ts` files of PR commit `534858b`, the package's `README.md` and
+`package.json`, a `HOW-TO-RUN.md`, and the Go doc comments and design specs of the Go twins (approvals
+at g3deon/pkgs `2a57ce5`, permissions at tag `permissions/v0.1.0`). Each
+`packages/*/tests/blind/NOTES.md` lists every file it saw, with its source and blob, and the stricter
+reading it chose wherever the documents leave room. The tests import only the public entry points.
+
+- approvals: 103 tests in 6 files (reader, canonical, statement, review, receipt and client data,
+  display).
+- permissions: 138 definitions, 346 cases, in 8 files (grammar, grants and sets, JSON, allows,
+  requirements, catalogs, errors and redaction, hostile input).
+
+They were then copied into the repo and run. 444 of 449 passed as written. The 5 that failed were
+triaged one by one against the implementation, the README and the specs. All 5 are known findings
+(A1 twice, A2, A3, P2) and are now `it.fails` with a `// known: <ID> — flip to it() when fixed`
+comment. No blind test contradicted the documented design, so none needed a `blind-fix`. None of the
+5 revealed a new defect. Biome formatted the files and sorted their imports. It made two edits that
+keep the same meaning, listed in each NOTES.md. No passing test and no assertion was changed.
+
+### Properties and the live Go differential
+
+`docs/fuzz/2026-12-05-pr1-fuzz.md` has the full report. In short:
+
+- 21 approvals properties and 13 permissions properties written with fast-check 4.11. They run about
+  1,000 times each inside `bun run check`, and at any scale with `FUZZ_RUNS` (`just fuzz`).
+- Runs made: approvals at 200,000 runs per property (195 s, ≈ 3.95 M iterations) and 1,000,000
+  (559 s, ≈ 19.75 M); permissions at 200,000 (630 s under load, ≈ 2.2 M).
+- A Go oracle (`tools/fuzz-oracle/`) built against the Go twins with the pinned `go1.26.4`. The
+  drivers compare every answer field by field: 1.3 M approvals inputs (jcs, statements, receipts) and
+  1.0 M permissions inputs (permissions, requirements, catalogs, sets with about 1,500 decisions
+  each). There were 0 mismatches.
+- A drift probe with `go1.27.4` found F1 (below): 84 of 100,000 approvals inputs disagree.
+- Every mismatch the driver finds is saved under `packages/*/tests/fuzz/regressions/` and replayed by
+  the normal tests.
+- Sanity run for this report: `FUZZ_RUNS=20000 bun run fuzz` passed. Approvals: 21 passed, 7
+  expected fail, 26.5 s. Permissions: 13 passed, 2 expected fail, 94.7 s. The two packages ran in
+  parallel, 96 s wall. `bun run check` took 23 s.
+
+### Benchmarks
+
+`docs/bench/` holds the saved session of 2026-12-04: 5 interleaved runs under Node 24.23.0 and Bun
+1.4.4 of every benchmark in `packages/*/bench/run.ts`, run on the built `dist/` outside any test
+runner. It also holds the median table with each line's run-to-run spread (`results.md`), the raw
+mitata output and JSON records, and the bundle sizes (`size.md`): `@g3deon/approvals` 9,395 B min +
+gzip, `/jcs` 4,836 B, `@g3deon/permissions` 7,640 B. Neither package has dependencies, and nothing
+imports a `node:` module. Recipes: `just bench-save [runs]`, `just bench-size`
+(`bun run bench:save`, `bun run bench:size`). The session ran while fuzzers were running: CPU was at
+a median of 100% busy and the median spread was 15%. Treat these numbers as provisional (see below).
+
+## Findings and the tests that pin them
+
+Each pinning test is `it.fails` today. When the finding is fixed, the test starts to pass, vitest
+reports it as an unexpected pass, and it should be flipped to `it(...)`.
+
+| ID | Finding | Pinned by (file › test) |
+|---|---|---|
+| A1 | The display does not escape strong right-to-left letters or Arabic-Indic digits, so bidi reordering moves JSON punctuation on screen (`{"א":1}` is drawn as `{"1:"א}`) | `approvals/tests/blind/display.test.ts` › blind: Hebrew letters next to digits and JSON punctuation cannot reorder the shown document; › blind: Arabic letters next to Arabic-Indic or ASCII digits cannot reorder the shown document; `approvals/tests/fuzz/display.fuzz.test.ts` › no strong right-to-left letter or Arabic-Indic digit appears raw (A1); › reviewApproval's display holds no raw right-to-left letter (A1, end to end) |
+| A2 | U+FFFC, unassigned code points and runs of spaces are shown raw | `approvals/tests/blind/display.test.ts` › blind: U+FFFC (object replacement character) is escaped; `approvals/tests/fuzz/display.fuzz.test.ts` › no U+FFFC, unassigned code point or run of spaces appears raw (A2) |
+| A3 | `reviewApproval` accepts a review with no `expect`, or a partial one, and a partial nonce/time binding (Go refuses it as `invalid_call`) | `approvals/tests/blind/review.test.ts` › blind: a partial Atta binding (a nonce without its times) is refused, not half-checked; `approvals/tests/fuzz/statement.fuzz.test.ts` › reviewApproval refuses a review whose expectation leaves out who the action is for (A3) |
+| A4 | Public functions trust the TypeScript types at run time: `isValidText`, `statementJson` with non-strings or non-`Uint8Array`s (a duck-typed `host` injects a member into the signed JSON), `checkClientData` origins given as a string, an empty challenge, `evidenceHash` of a non-`Uint8Array` | `approvals/tests/fuzz/statement.fuzz.test.ts` › statementJson never throws on fields of the wrong run-time type (A4); › what statementJson accepts, parseStatement reads back to the same statement, whatever the run-time types (A4). `isValidText`, `checkClientData` and `evidenceHash` have no pinning test yet |
+| A5 | The order of the reasons for `issuedAt` and `expiresAt` differs from Go | none on this branch: the blind review test checks `expiresAt <= issuedAt` only as `malformed`, and the differential's statement inputs did not reach it |
+| A6 | (from the PR review; not restated in this branch's brief) | none on this branch |
+| P1 | `Denied.covers` given a non-string ID fails open (denied `["2","10"]`, `covers(10)` is false) | `permissions/tests/fuzz/allows.fuzz.test.ts` › Denied.covers never reads a denied ID passed as a number as not denied (P1). The blind tests ask non-strings only of `Coverage.covers`, where `false` is the closed answer, and pass |
+| P2 | A grant validates its resources on one read and stores them from a second, so a getter or Proxy list stores an invalid ID | `permissions/tests/blind/hostile.test.ts` › blind: an element that reads valid then invalid never ends up in a grant; `permissions/tests/fuzz/set.fuzz.test.ts` › a grant stores the resources it validated, even from a list that changes between reads (P2) |
+| P3–P7 | (from the PR review; not restated in this branch's brief) | none on this branch |
+| F1 | `src/jcs/fold-table.ts` is Unicode 15.0 (Go 1.26). A Go twin built with Go ≥ 1.27 folds with Unicode 17.0 and refuses documents TS accepts (`{"Ᲊ":1,"ᲊ":2}`) | `approvals/tests/fuzz/regressions.fuzz.test.ts` › jcs-unicode17-fold.json agrees with Go (known: F1 …), replaying `approvals/tests/fuzz/regressions/jcs-unicode17-fold.json` |
+
+New findings from this round (B*): none. The blind tests, the properties and the differential found
+no defect beyond the list above. The fuzz report does add new reproductions of A4 (a number, a
+duck-typed object, a 32-character string as `argsHash`, out-of-range nonce bytes).
+
+## Open for the founder
+
+1. **F1, which Unicode the fold table follows.** Either pin the fold table to Go 1.26 (Unicode 15.0)
+   and keep the Go twin on a Go 1.26 toolchain, or regenerate `fold-table.ts` for Go 1.27 (Unicode
+   17.0) and require both repositories to build with the same Go. Today the fold-digest test compares
+   against a digest made by Go 1.26, so it cannot notice a drift. A third option is a frozen table on
+   the Go side too, so neither twin depends on its toolchain.
+2. **Where the failing-known tests live.** This branch keeps every known finding as `it.fails`, so
+   `bun run check` is green and each fix announces itself. Decide whether these tests should go onto
+   the PR branch in this form, or wait as plain `it(...)` tests that land with each fix.
+3. **Benchmark numbers.** The saved session ran under load (median 100% CPU busy, median spread 15%),
+   so treat it as provisional. Rerun `just bench-save` on an idle machine before quoting any number or
+   comparing it to the Go twins.
