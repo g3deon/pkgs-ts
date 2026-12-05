@@ -63,7 +63,7 @@ function must<T>(r: Result<T>): T {
   return r.value;
 }
 
-describe("blind: strict reader — error shape and the size limit", () => {
+describe("blind: strict reader \u2014 error shape and the size limit", () => {
   it("blind: a refusal is 91901 malformed, part json, with the Go message and no unrelated pair", () => {
     const r = parse(`{"amount":1,"Amount":2}`, LIMIT);
     expect(r.ok).toBe(false);
@@ -115,8 +115,8 @@ describe("blind: strict reader — error shape and the size limit", () => {
   });
 });
 
-describe("blind: strict reader — every refusal reason of the closed list", () => {
-  it("blind: Byte order mark — a leading U+FEFF, as text or as bytes; U+FEFF inside a string is no BOM", () => {
+describe("blind: strict reader \u2014 every refusal reason of the closed list", () => {
+  it("blind: Byte order mark \u2014 a leading U+FEFF, as text or as bytes; U+FEFF inside a string is no BOM", () => {
     expectAll(
       ["\ufeff{}", "\ufeff[]", new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d])],
       "Byte order mark",
@@ -124,7 +124,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     expect(reasonOf(`"a\ufeffb"`)).toBe("accepted");
   });
 
-  it("blind: Syntax — broken grammar, unknown or short escapes, empty document, non-JSON whitespace", () => {
+  it("blind: Syntax \u2014 broken grammar, unknown or short escapes, empty document, non-JSON whitespace", () => {
     expectAll(
       [
         "",
@@ -161,7 +161,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     );
   });
 
-  it("blind: Trailing text — anything but the four whitespace characters after the value", () => {
+  it("blind: Trailing text \u2014 anything but the four whitespace characters after the value", () => {
     expectAll(
       ["{} x", "{}{}", "[][]", "1 2", "true false", `"a" "b"`, "[]]", "{}}", "{} ,"],
       "Trailing text",
@@ -170,7 +170,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     expect(reasonOf(` \t\n\r{ "a" :\t[ 1 ,\n2 ] }\r\n`)).toBe("accepted");
   });
 
-  it("blind: Invalid UTF-8 — overlong forms and encoded surrogates, as raw bytes", () => {
+  it("blind: Invalid UTF-8 \u2014 overlong forms and encoded surrogates, as raw bytes", () => {
     expectAll(
       [
         quoted(0xc0, 0x80),
@@ -188,7 +188,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     );
   });
 
-  it("blind: Invalid UTF-8 — above U+10FFFF, impossible bytes, stray continuations, truncations, in names", () => {
+  it("blind: Invalid UTF-8 \u2014 above U+10FFFF, impossible bytes, stray continuations, truncations, in names", () => {
     expectAll(
       [
         quoted(0xf4, 0x90, 0x80, 0x80),
@@ -238,7 +238,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     }
   });
 
-  it("blind: Lone surrogate — an escaped half that is not part of a valid pair, incl. \\ud800\\u0041", () => {
+  it("blind: Lone surrogate \u2014 an escaped half that is not part of a valid pair, incl. \\ud800\\u0041", () => {
     expectAll(
       [
         `"\\ud800"`,
@@ -257,7 +257,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     expect(pair).toMatchObject({ kind: "string", value: "\u{1F600}" });
   });
 
-  it("blind: Control character — every U+0000..U+001F unescaped, in values and names; escaped and DEL accepted", () => {
+  it("blind: Control character \u2014 every U+0000..U+001F unescaped, in values and names; escaped and DEL accepted", () => {
     for (let c = 0; c <= 0x1f; c++) {
       const ch = String.fromCharCode(c);
       expect(reasonOf(`"a${ch}b"`), `U+${c.toString(16)}`).toBe("Control character");
@@ -267,7 +267,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     expect(reasonOf(`"\u007f"`)).toBe("accepted");
   });
 
-  it("blind: Noncharacter — raw, in several planes, as text and as bytes, in values and names", () => {
+  it("blind: Noncharacter \u2014 raw, in several planes, as text and as bytes, in values and names", () => {
     const nonchars = [
       0xfdd0, 0xfde7, 0xfdef, 0xfffe, 0xffff, 0x1fffe, 0x1ffff, 0x2fffe, 0x5ffff, 0xefffe, 0x10fffe,
       0x10ffff,
@@ -288,7 +288,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     );
   });
 
-  it("blind: Noncharacter — escaped (incl. surrogate-pair escapes), in values and names; neighbours accepted", () => {
+  it("blind: Noncharacter \u2014 escaped (incl. surrogate-pair escapes), in values and names; neighbours accepted", () => {
     const nonchars = [0xfdd0, 0xfdef, 0xfffe, 0xffff, 0x1fffe, 0x3ffff, 0x10fffe, 0x10ffff];
     for (const cp of nonchars) {
       expect(reasonOf(`"${escapeText(cp)}"`), `U+${cp.toString(16)}`).toBe("Noncharacter");
@@ -303,7 +303,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     }
   });
 
-  it("blind: Duplicate name — compared after unescaping, in any object", () => {
+  it("blind: Duplicate name \u2014 compared after unescaping, in any object", () => {
     expectAll(
       [
         `{"a":1,"a":2}`,
@@ -321,7 +321,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     expect(reasonOf(`{"a":{"a":1},"b":{"a":2}}`)).toBe("accepted");
   });
 
-  it("blind: Case-colliding name — ASCII, Kelvin sign, long s and other simple folds", () => {
+  it("blind: Case-colliding name \u2014 ASCII, Kelvin sign, long s and other simple folds", () => {
     expectAll(
       [
         `{"amount":1,"Amount":2}`,
@@ -350,7 +350,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     expect(reasonOf(`{"a":{"A":1}}`)).toBe("accepted"); // different objects
   });
 
-  it("blind: Not an integer — fraction, exponent, -0, leading zero (01), inside containers", () => {
+  it("blind: Not an integer \u2014 fraction, exponent, -0, leading zero (01), inside containers", () => {
     expectAll(
       [
         "[1.0]",
@@ -375,7 +375,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     expect(reasonOf("[0,-1,10,-10]")).toBe("accepted");
   });
 
-  it("blind: Number out of range — beyond ±(2^53−1); the bounds themselves are exact", () => {
+  it("blind: Number out of range \u2014 beyond \u00b1(2^53\u22121); the bounds themselves are exact", () => {
     expectAll(
       [
         "[9007199254740992]",
@@ -399,7 +399,7 @@ describe("blind: strict reader — every refusal reason of the closed list", () 
     });
   });
 
-  it("blind: Too deep — 32 containers accepted, 33 refused, for arrays, objects and a mix; no stack exhaustion", () => {
+  it("blind: Too deep \u2014 32 containers accepted, 33 refused, for arrays, objects and a mix; no stack exhaustion", () => {
     expect(MAX_DEPTH).toBe(32);
     const arrays = (n: number): string => "[".repeat(n) + "]".repeat(n);
     const objects = (n: number): string => `{"a":`.repeat(n) + "1" + "}".repeat(n);

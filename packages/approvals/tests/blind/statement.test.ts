@@ -146,7 +146,7 @@ describe("blind: protocol constants", () => {
 });
 
 describe("blind: the text rule (README: isValidText)", () => {
-  it("blind: isValidText accepts exactly 1–128 bytes of 0x21–0x7E except quote and backslash", () => {
+  it("blind: isValidText accepts exactly 1\u2013128 bytes of 0x21\u20130x7E except quote and backslash", () => {
     for (let c = 0; c <= 0x3ff; c++) {
       const want = c >= 0x21 && c <= 0x7e && c !== 0x22 && c !== 0x5c;
       expect(isValidText(String.fromCharCode(c)), `U+${c.toString(16)}`).toBe(want);
@@ -226,12 +226,12 @@ describe("blind: statement bytes (README 'Statement and challenge'; approvals-do
       "a b",
       'a"b',
       "a\\b",
-      "é",
+      "\u00e9",
       "a\u0000",
       "x".repeat(129),
       "\u007f",
       "\t",
-      "a​b",
+      "a\u200bb",
     ];
     for (const [field, argument] of fields) {
       for (const value of bad) {
@@ -291,7 +291,7 @@ describe("blind: statement bytes (README 'Statement and challenge'; approvals-do
       ).toBe(true);
   });
 
-  it("blind: times are whole seconds from 0 to 2^53−1 and expiresAt is after issuedAt", () => {
+  it("blind: times are whole seconds from 0 to 2^53\u22121 and expiresAt is after issuedAt", () => {
     const call = (argument: string): Want => ({ code: 91916, kind: "invalid_call", argument });
     for (const issuedAt of [-1, 1.5, Number.NaN]) {
       refused(
@@ -326,7 +326,7 @@ describe("blind: statement bytes (README 'Statement and challenge'; approvals-do
   });
 });
 
-describe("blind: digests (README table; approvals-doc.go 'Domain tags') — Web Crypto oracle", () => {
+describe("blind: digests (README table; approvals-doc.go 'Domain tags') \u2014 Web Crypto oracle", () => {
   it("blind: statementChallenge is SHA-256(approval tag || statement bytes)", async () => {
     for (const s of [
       statementWith(),
@@ -339,8 +339,8 @@ describe("blind: digests (README table; approvals-doc.go 'Domain tags') — Web 
   });
 
   it("blind: argsHash is SHA-256(args tag || UTF-8 of the canonical arguments)", async () => {
-    const doc = ` {"b":2, "a":"é\\u2028", "c":[{"y":1,"x":"\u{1F600}"}]} `;
-    const canon = `{"a":"é ","b":2,"c":[{"x":"\u{1F600}","y":1}]}`;
+    const doc = ` {"b":2, "a":"\u00e9\\u2028", "c":[{"y":1,"x":"\u{1F600}"}]} `;
+    const canon = `{"a":"\u00e9\u2028","b":2,"c":[{"x":"\u{1F600}","y":1}]}`;
     expect(must(canonicalize(doc, 1 << 16))).toBe(canon);
     const want = await taggedSha256("g3deon.approvals.v1.args\0", enc(canon));
     expect(Array.from(must(argsHash(doc)))).toEqual(want);
@@ -366,7 +366,7 @@ describe("blind: digests (README table; approvals-doc.go 'Domain tags') — Web 
     }
   });
 
-  it("blind: domain separation — a digest made for one purpose is never another's", async () => {
+  it("blind: domain separation \u2014 a digest made for one purpose is never another's", async () => {
     const canon = `{"contactId":"c_42","patch":{"name":"Ana"}}`;
     const a = Array.from(must(argsHash(ARGS)));
     expect(a).not.toEqual(Array.from(evidenceHash(enc(canon))));
@@ -459,7 +459,7 @@ describe("blind: base64url (README 'Encodings')", () => {
       "AA ",
       "AA.",
       "%AA",
-      "ÀA",
+      "\u00c0A",
       "AAAA\nAAAA",
     ]) {
       expect(dec(bad), JSON.stringify(bad)).toBeUndefined();
@@ -612,7 +612,7 @@ describe("blind: parseStatement (README table; approvals-doc.go 'Faults' reasons
       parseStatement(swap(json, `"host":"host_01",`, `"host":"host_01","Host":"host_01",`)),
       js("Case-colliding name"),
     );
-    refused(parseStatement(`﻿${json}`), js("Byte order mark"));
+    refused(parseStatement(`\ufeff${json}`), js("Byte order mark"));
     expect(parseStatement(json + " ".repeat(MAX_STATEMENT_BYTES - json.length)).ok).toBe(true);
     refused(
       parseStatement(json + " ".repeat(MAX_STATEMENT_BYTES + 1 - json.length)),

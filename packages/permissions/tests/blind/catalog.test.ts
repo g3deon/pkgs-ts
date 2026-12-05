@@ -207,7 +207,7 @@ describe("newCatalog rules", () => {
   it.each<[string, string]>([
     ["", "Empty"],
     ["x".repeat(257), "Too long"],
-    ["é".repeat(129), "Too long"],
+    ["\u00e9".repeat(129), "Too long"],
     ["tab\there", "Control character"],
     ["nul\u0000", "Control character"],
     ["del\u007f", "Control character"],
@@ -226,8 +226,10 @@ describe("newCatalog rules", () => {
 
   it("blind: descriptions up to 256 UTF-8 bytes are accepted, and non-control Unicode is fine", () => {
     expect(newCatalog("atta", [{ name: "a.b", description: "x".repeat(256) }]).ok).toBe(true);
-    expect(newCatalog("atta", [{ name: "a.b", description: "é".repeat(128) }]).ok).toBe(true);
-    expect(newCatalog("atta", [{ name: "a.b", description: "no break 😀" }]).ok).toBe(true);
+    expect(newCatalog("atta", [{ name: "a.b", description: "\u00e9".repeat(128) }]).ok).toBe(true);
+    expect(newCatalog("atta", [{ name: "a.b", description: "no\u00a0break \u{1F600}" }]).ok).toBe(
+      true,
+    );
   });
 
   it.each<[string[], string]>([

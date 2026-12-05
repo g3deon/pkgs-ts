@@ -104,7 +104,7 @@ describe("parseSet: the order of failures", () => {
   });
 
   it("blind: the size cap counts UTF-8 bytes, not UTF-16 units", () => {
-    const doc = `["${"é".repeat(524288)}"]`; // 524292 units, 1048580 bytes
+    const doc = `["${"\u00e9".repeat(524288)}"]`; // 524292 units, 1048580 bytes
     expect(fault(parseSet(doc)).reason).toBe("Too large");
     expect(fault(parseSet(utf8(doc))).reason).toBe("Too large");
   });

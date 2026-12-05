@@ -1,5 +1,5 @@
 /**
- * The live Go↔TypeScript differential fuzzer of permissions: `just fuzz-diff N` (or
+ * The live Go\u2194TypeScript differential fuzzer of permissions: `just fuzz-diff N` (or
  * `bun packages/permissions/tests/fuzz/diff.ts N [--seed S]`). It generates N inputs (permission
  * texts, requirements, catalogs, and set documents asked every requirement, can, coverage, denied,
  * checkSet and admit), asks the Go oracle (tools/fuzz-oracle) and this package, and compares

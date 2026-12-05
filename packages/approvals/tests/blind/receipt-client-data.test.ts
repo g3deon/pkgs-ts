@@ -125,7 +125,7 @@ describe("blind: receipt (README 'Receipt and client data')", () => {
     expect(must(parseReceipt(enc(must(build())))).keyId).toBe("k_p1");
   });
 
-  it("blind: assertion lengths are held to their bounds (37–1024, 1–4096, 8–72)", () => {
+  it("blind: assertion lengths are held to their bounds (37\u20131024, 1\u20134096, 8\u201372)", () => {
     const sizes: [keyof Assertion, number, boolean][] = [
       ["authenticatorData", 36, false],
       ["authenticatorData", 37, true],
@@ -169,7 +169,7 @@ describe("blind: receipt (README 'Receipt and client data')", () => {
   });
 
   it("blind: buildReceipt refuses a key ID outside the text rule and a statement the verifier would refuse", () => {
-    for (const keyId of ["", "k p1", 'k"1', "k\\1", "é", "x".repeat(129)]) {
+    for (const keyId of ["", "k p1", 'k"1', "k\\1", "\u00e9", "x".repeat(129)]) {
       expect(build(ASSERTION, keyId).ok, JSON.stringify(keyId)).toBe(false);
     }
     expect(build(ASSERTION, "x".repeat(128)).ok).toBe(true);
@@ -249,7 +249,7 @@ describe("blind: receipt (README 'Receipt and client data')", () => {
       parseReceipt(swap(doc, `"keyId":"k_p1",`, `"keyId":"k_p1","KeyId":"k_p1",`)),
       receiptPart("json", "Case-colliding name"),
     );
-    refused(parseReceipt(`﻿${doc}`), receiptPart("json", "Byte order mark"));
+    refused(parseReceipt(`\ufeff${doc}`), receiptPart("json", "Byte order mark"));
     refused(
       parseReceipt(swap(doc, `"issuedAt":${T}`, `"issuedAt":${T}.0`)),
       receiptPart("json", "Not an integer"),
@@ -257,7 +257,7 @@ describe("blind: receipt (README 'Receipt and client data')", () => {
   });
 });
 
-describe("blind: client data (README 'Receipt and client data'; WebAuthn §7.2 client-data steps)", () => {
+describe("blind: client data (README 'Receipt and client data'; WebAuthn \u00a77.2 client-data steps)", () => {
   const CH = new Uint8Array(32).fill(0xfb);
   const ORIGIN = "https://approvals.example.com";
   const ORIGINS = [ORIGIN, "https://other.example.com"];

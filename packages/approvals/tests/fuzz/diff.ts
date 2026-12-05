@@ -1,5 +1,5 @@
 /**
- * The live Go↔TypeScript differential fuzzer of approvals: `just fuzz-diff N` (or
+ * The live Go\u2194TypeScript differential fuzzer of approvals: `just fuzz-diff N` (or
  * `bun packages/approvals/tests/fuzz/diff.ts N [--seed S]`). It generates N inputs (documents for
  * the strict reader, statements, receipts), asks the Go oracle (tools/fuzz-oracle, built against the
  * Go twin) and this package the same question, and compares accept/refuse, the fault text, canonical

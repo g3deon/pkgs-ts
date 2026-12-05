@@ -67,11 +67,11 @@ function expectEscaped(cp: number): void {
   ).toBe(2);
 }
 
-describe("blind: escapeInvisible — the classes escaped (README 'What is displayed', types/display.d.ts)", () => {
+describe("blind: escapeInvisible \u2014 the classes escaped (README 'What is displayed', types/display.d.ts)", () => {
   it("blind: visible text is left exactly as it is", () => {
     for (const doc of [
       `{"amount":12345,"currency":"USD","note":"refund for order #42 (a/b) <ok> & ~!"}`,
-      `{"name":"José Ñoño","city":"中文","emoji":"\u{1F600}","cyr":"абв"}`,
+      `{"name":"Jos\u00e9 \u00d1o\u00f1o","city":"\u4e2d\u6587","emoji":"\u{1F600}","cyr":"\u0430\u0431\u0432"}`,
       `{"a":"x y z","b":"lead","c":"trail"}`,
       `{"esc":"\\\\u202e is text, not an override","q":"\\"quoted\\""}`,
     ]) {
@@ -81,7 +81,7 @@ describe("blind: escapeInvisible — the classes escaped (README 'What is displa
     expect(escapeInvisible("plain ASCII text ~!@#$%^&*()")).toBe("plain ASCII text ~!@#$%^&*()");
   });
 
-  it("blind: controls (Cc) are never shown raw — C0, DEL and C1 — in names and values", () => {
+  it("blind: controls (Cc) are never shown raw \u2014 C0, DEL and C1 \u2014 in names and values", () => {
     for (let cp = 0; cp <= 0x1f; cp++) {
       const { display } = shown(
         `{"n${jsonEscapes(String.fromCharCode(cp))}":"v${jsonEscapes(String.fromCharCode(cp))}"}`,
@@ -114,10 +114,10 @@ describe("blind: escapeInvisible — the classes escaped (README 'What is displa
   it("blind: line and paragraph separators U+2028 and U+2029 are escaped", () => {
     expectEscaped(0x2028);
     expectEscaped(0x2029);
-    const { canonical, display } = shown(`{"memo":"line one DELETE ALL end"}`);
-    expect(canonical).toContain(" "); // RFC 8785 keeps it as is
-    expect(display).not.toContain(" ");
-    expect(display).not.toContain(" ");
+    const { canonical, display } = shown(`{"memo":"line one\u2028DELETE ALL\u2029end"}`);
+    expect(canonical).toContain("\u2028"); // RFC 8785 keeps it as is
+    expect(display).not.toContain("\u2028");
+    expect(display).not.toContain("\u2029");
   });
 
   it("blind: every space other than U+0020 is escaped; runs of U+0020 are kept exactly", () => {
@@ -136,8 +136,8 @@ describe("blind: escapeInvisible — the classes escaped (README 'What is displa
     // A space at the edge of a value or of a name is escaped too.
     expect(shown(`{" a":" b "}`).display).toBe(`{"\\u0020a":"\\u0020b\\u0020"}`);
     // A value padded with no-break spaces to push the real text off screen is visibly padded.
-    const padded = shown(`{"to":"Ana${" ".repeat(40)}(and 500 others)"}`).display;
-    expect(padded).not.toContain(" ");
+    const padded = shown(`{"to":"Ana${"\u00a0".repeat(40)}(and 500 others)"}`).display;
+    expect(padded).not.toContain("\u00a0");
   });
 
   it("blind: private-use, default-ignorable, variation selectors, Hangul fillers and the blank Braille cell are escaped", () => {
@@ -159,7 +159,7 @@ describe("blind: escapeInvisible — the classes escaped (README 'What is displa
 describe("blind: the display is unambiguous (M-5: never see one thing and sign another)", () => {
   it("blind: an escape in the display never collides with a backslash typed in the text", () => {
     const real = shown(`{"a":"\\u200b"}`); // the value is one ZERO WIDTH SPACE
-    const typed = shown(`{"a":"\\\\u200b"}`); // the value is the six characters ​
+    const typed = shown(`{"a":"\\\\u200b"}`); // the value is the six characters \u200b
     expect(real.display).not.toBe(typed.display);
     expect(typed.display).toBe(typed.canonical);
     expect(typed.display).toBe(`{"a":"\\\\u200b"}`);
@@ -171,24 +171,24 @@ describe("blind: the display is unambiguous (M-5: never see one thing and sign a
   it("blind: documents that differ only by an invisible character never display alike", () => {
     const docs = [
       `{"amount":1}`,
-      `{"amount​":1}`,
-      `{"​amount":1}`,
-      `{"amount­":1}`,
-      `{"amount":1,"amount​":2}`,
-      `{"amount":1,"amount⁠":2}`,
+      `{"amount\u200b":1}`,
+      `{"\u200bamount":1}`,
+      `{"amount\u00ad":1}`,
+      `{"amount":1,"amount\u200b":2}`,
+      `{"amount":1,"amount\u2060":2}`,
       `{"to":"Ana"}`,
-      `{"to":"Ana‍"}`,
-      `{"to":"Ana⁦"}`,
-      `{"to":"Ana⁧"}`,
-      `{"to":"A na"}`,
+      `{"to":"Ana\u200d"}`,
+      `{"to":"Ana\u2066"}`,
+      `{"to":"Ana\u2067"}`,
+      `{"to":"A\u00a0na"}`,
       `{"to":"A na"}`,
-      `{"to":"A　na"}`,
-      `{"to":"Ana️"}`,
-      `{"to":"Ana︎"}`,
+      `{"to":"A\u3000na"}`,
+      `{"to":"Ana\ufe0f"}`,
+      `{"to":"Ana\ufe0e"}`,
       `{"to":"Ana\u{E0041}"}`,
       `{"to":"Ana\u{E0042}"}`,
-      `{"to":"Ana "}`,
-      `{"to":"Ana "}`,
+      `{"to":"Ana\u2028"}`,
+      `{"to":"Ana\u2029"}`,
       `{"to":"Ana\u007f"}`,
     ];
     const displays = new Map<string, string>();
@@ -205,14 +205,14 @@ describe("blind: the display is unambiguous (M-5: never see one thing and sign a
 
   it("blind: a right-to-left override in a name or value cannot make the shown text read as another", () => {
     // "pay 10" followed by RLO and reversed text renders as something else when drawn raw.
-    const { display } = shown(`{"amount‮":"01‭","note":"‮gnp.exe"}`);
-    expect(/[‪-‮⁦-⁩‎‏؜]/.test(display)).toBe(false);
+    const { display } = shown(`{"amount\u202e":"01\u202d","note":"\u202egnp.exe"}`);
+    expect(/[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/.test(display)).toBe(false);
     expect(display.match(/\\u202e/gi)?.length).toBe(2);
     expect(display.match(/\\u202d/gi)?.length).toBe(1);
   });
 
   it("blind: review.display escapes the arguments while canonical keeps them raw and the hash is over the raw bytes", () => {
-    const args = `{"note":"refund ‮01$ ot","to​":"Ana ","memo":"a b"}`;
+    const args = `{"note":"refund \u202e01$ ot","to\u200b":"Ana\u00a0","memo":"a\u2028b"}`;
     const evidence = enc("evidence");
     const statement: Statement = {
       suite: SUITE_WEBAUTHN_ES256,
@@ -247,9 +247,9 @@ describe("blind: the display is unambiguous (M-5: never see one thing and sign a
         },
       ),
     );
-    expect(r.canonical.args).toContain("‮");
-    expect(r.canonical.args).toContain("​");
-    for (const ch of ["‮", "​", " ", " "])
+    expect(r.canonical.args).toContain("\u202e");
+    expect(r.canonical.args).toContain("\u200b");
+    for (const ch of ["\u202e", "\u200b", "\u00a0", "\u2028"])
       expect(r.display.args.includes(ch), cpName(ch.charCodeAt(0))).toBe(false);
     expect(must(canonicalize(r.display.args, LIMIT))).toBe(r.canonical.args);
     expect(r.display.args).toBe(escapeInvisible(r.canonical.args));
@@ -282,7 +282,7 @@ function bidiClass(cp: number): Bidi {
 }
 
 /**
- * Resolved embedding levels in a left-to-right paragraph, by UAX #9 rules W2–W7, N1–N2 and I1, for text
+ * Resolved embedding levels in a left-to-right paragraph, by UAX #9 rules W2\u2013W7, N1\u2013N2 and I1, for text
  * without explicit embeddings, isolates or non-spacing marks (the display escapes those).
  */
 function resolvedLevels(text: string): number[] {
@@ -359,29 +359,39 @@ function punctuationReordered(display: string): boolean {
 
 describe("blind: right-to-left letters next to digits and JSON punctuation (M-5, stricter reading)", () => {
   it("blind: (oracle self-check) the bidi oracle flags only text whose punctuation would be reordered", () => {
-    expect(punctuationReordered(`["א",1]`)).toBe(true); // drawn as ["1,"א]
-    expect(punctuationReordered(`{"א":1}`)).toBe(true); // drawn as {"1:"א}
-    expect(punctuationReordered(`["ا","١"]`)).toBe(true);
-    expect(punctuationReordered(`{"a":"א","b":"ב"}`)).toBe(false);
-    expect(punctuationReordered(`{"amount":100,"to":"אבג"}`)).toBe(false);
+    expect(punctuationReordered(`["\u05d0",1]`)).toBe(true); // drawn as ["1,"\u05d0]
+    expect(punctuationReordered(`{"\u05d0":1}`)).toBe(true); // drawn as {"1:"\u05d0}
+    expect(punctuationReordered(`["\u0627","\u0661"]`)).toBe(true);
+    expect(punctuationReordered(`{"a":"\u05d0","b":"\u05d1"}`)).toBe(false);
+    expect(punctuationReordered(`{"amount":100,"to":"\u05d0\u05d1\u05d2"}`)).toBe(false);
     expect(punctuationReordered(`{"a":"x","b":1}`)).toBe(false);
     expect(punctuationReordered(`["\\u05d0",1]`)).toBe(false); // an escaped letter is weak no more
   });
 
   // ambiguity: the README escapes invisible characters only and says lookalikes are out of reach; it does
   // not say what happens to visible right-to-left letters, which the Unicode bidi algorithm reorders together
-  // with adjacent digits and JSON punctuation (`["א",1]` is drawn as `["1,"א]`, `{"א":1}` as `{"1:"א}`). The
+  // with adjacent digits and JSON punctuation (`["\u05d0",1]` is drawn as `["1,"\u05d0]`, `{"\u05d0":1}` as `{"1:"\u05d0}`). The
   // security review's M-5 asks that a person never see one thing and sign another, so the stricter reading
   // is that the display keeps every JSON token outside string contents in its logical place.
   it("blind: Hebrew letters next to digits and JSON punctuation cannot reorder the shown document", () => {
-    for (const doc of [`{"א":1}`, `["א",1]`, `{"to":["אב",100,"ג"]}`, `{"סכום":500,"ל":"ב"}`]) {
+    for (const doc of [
+      `{"\u05d0":1}`,
+      `["\u05d0",1]`,
+      `{"to":["\u05d0\u05d1",100,"\u05d2"]}`,
+      `{"\u05e1\u05db\u05d5\u05dd":500,"\u05dc":"\u05d1"}`,
+    ]) {
       const { display } = shown(doc);
       expect(punctuationReordered(display), `display ${JSON.stringify(display)}`).toBe(false);
     }
   });
 
   it("blind: Arabic letters next to Arabic-Indic or ASCII digits cannot reorder the shown document", () => {
-    for (const doc of [`["ا","١"]`, `{"ب":"٢٣"}`, `{"مبلغ":250}`, `["ا",7,"ب"]`]) {
+    for (const doc of [
+      `["\u0627","\u0661"]`,
+      `{"\u0628":"\u0662\u0663"}`,
+      `{"\u0645\u0628\u0644\u063a":250}`,
+      `["\u0627",7,"\u0628"]`,
+    ]) {
       const { display } = shown(doc);
       expect(punctuationReordered(display), `display ${JSON.stringify(display)}`).toBe(false);
     }

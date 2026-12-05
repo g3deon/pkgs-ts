@@ -50,51 +50,51 @@ export const INVISIBLE_POOL: readonly string[] = [
   "\u0080",
   "\u0085",
   "\u009f",
-  " ", // no-break space
-  "­", // soft hyphen
-  "͏", // combining grapheme joiner
-  "؜", // Arabic letter mark
-  "ᅟ", // Hangul choseong filler
-  "ᅠ",
-  " ", // ogham space
-  "᠎", // Mongolian vowel separator
-  " ",
-  " ",
-  " ",
-  "​", // zero width space
-  "‌",
-  "‍",
-  "‎", // LRM
-  "‏", // RLM
-  " ",
-  " ",
-  "‪", // LRE
-  "‫", // RLE
-  "‬", // PDF
-  "‭", // LRO
-  "‮", // RLO
-  " ",
-  " ",
-  "⁠", // word joiner
-  "⁡",
-  "⁤",
-  "⁦", // LRI
-  "⁧", // RLI
-  "⁨", // FSI
-  "⁩", // PDI
-  "⁪",
-  "⁯",
-  "⠀", // blank Braille
-  "　",
-  "ㅤ", // Hangul filler
-  "", // private use
-  "",
-  "︀", // VS1
-  "️", // VS16
-  "﻿", // BOM / ZWNBSP
-  "ﾠ", // halfwidth Hangul filler
-  "￹", // interlinear annotation anchor
-  "￻",
+  "\u00a0", // no-break space
+  "\u00ad", // soft hyphen
+  "\u034f", // combining grapheme joiner
+  "\u061c", // Arabic letter mark
+  "\u115f", // Hangul choseong filler
+  "\u1160",
+  "\u1680", // ogham space
+  "\u180e", // Mongolian vowel separator
+  "\u2000",
+  "\u2007",
+  "\u200a",
+  "\u200b", // zero width space
+  "\u200c",
+  "\u200d",
+  "\u200e", // LRM
+  "\u200f", // RLM
+  "\u2028",
+  "\u2029",
+  "\u202a", // LRE
+  "\u202b", // RLE
+  "\u202c", // PDF
+  "\u202d", // LRO
+  "\u202e", // RLO
+  "\u202f",
+  "\u205f",
+  "\u2060", // word joiner
+  "\u2061",
+  "\u2064",
+  "\u2066", // LRI
+  "\u2067", // RLI
+  "\u2068", // FSI
+  "\u2069", // PDI
+  "\u206a",
+  "\u206f",
+  "\u2800", // blank Braille
+  "\u3000",
+  "\u3164", // Hangul filler
+  "\ue000", // private use
+  "\uf8ff",
+  "\ufe00", // VS1
+  "\ufe0f", // VS16
+  "\ufeff", // BOM / ZWNBSP
+  "\uffa0", // halfwidth Hangul filler
+  "\ufff9", // interlinear annotation anchor
+  "\ufffb",
   "\u{1d173}", // musical symbol begin beam (Cf)
   "\u{e0001}", // language tag
   "\u{e0020}", // tag space
@@ -107,31 +107,31 @@ export const INVISIBLE_POOL: readonly string[] = [
 
 /** Strong right-to-left letters and Arabic-Indic digits: drawn reordered (known finding A1). */
 export const BIDI_POOL: readonly string[] = [
-  "א", // Hebrew alef
-  "ת",
-  "ا", // Arabic alef
-  "ب",
-  "م",
-  "٠", // Arabic-Indic digit zero
-  "١",
-  "٩",
-  "۰", // extended Arabic-Indic digits
-  "۹",
-  "ܐ", // Syriac
-  "ހ", // Thaana
-  "ߊ", // NKo
-  "יִ", // Hebrew presentation form
-  "ﹰ", // Arabic presentation form
+  "\u05d0", // Hebrew alef
+  "\u05ea",
+  "\u0627", // Arabic alef
+  "\u0628",
+  "\u0645",
+  "\u0660", // Arabic-Indic digit zero
+  "\u0661",
+  "\u0669",
+  "\u06f0", // extended Arabic-Indic digits
+  "\u06f9",
+  "\u0710", // Syriac
+  "\u0780", // Thaana
+  "\u07ca", // NKo
+  "\ufb1d", // Hebrew presentation form
+  "\ufe70", // Arabic presentation form
   "\u{10800}", // Cypriot (RTL)
   "\u{1e900}", // Adlam
 ];
 
 /** U+FFFC, unassigned code points and runs of plain spaces (known finding A2). */
 export const OPAQUE_POOL: readonly string[] = [
-  "￼", // object replacement character
-  "͸", // unassigned
-  "΀",
-  "ࢵ",
+  "\ufffc", // object replacement character
+  "\u0378", // unassigned
+  "\u0380",
+  "\u08b5",
   "\u{2fa1e}",
   "\u{3134b}", // past CJK extension G (unassigned in Unicode 15)
   "\u{e0080}", // unassigned in the tags block
@@ -153,24 +153,24 @@ export const PLAIN_POOL: readonly string[] = [
   "/",
   "<",
   "&",
-  "é",
-  "é",
-  "K", // Kelvin sign
+  "\u00e9",
+  "e\u0301",
+  "\u212a", // Kelvin sign
   "k",
   "K",
-  "ſ", // long s
+  "\u017f", // long s
   "s",
-  "ß",
-  "ẞ",
-  "σ",
-  "ς",
-  "Σ",
-  "İ",
-  "ı",
-  "中",
+  "\u00df",
+  "\u1e9e",
+  "\u03c3",
+  "\u03c2",
+  "\u03a3",
+  "\u0130",
+  "\u0131",
+  "\u4e2d",
   "\u{1f600}",
-  "\u{1f468}‍\u{1f469}", // ZWJ sequence
-  "а", // Cyrillic a
+  "\u{1f468}\u200d\u{1f469}", // ZWJ sequence
+  "\u0430", // Cyrillic a
 ];
 
 /** Noncharacters: refused by the reader, in raw UTF-8 and as escapes. */
@@ -280,26 +280,26 @@ export const NAME_POOL: readonly string[] = [
   "AMOUNT",
   "k",
   "K",
-  "K",
+  "\u212a",
   "s",
   "S",
-  "ſ",
-  "ß",
-  "ẞ",
-  "Ǆ",
-  "ǅ",
-  "ǆ",
-  "σ",
-  "Σ",
-  "ς",
-  "İ",
-  "ı",
+  "\u017f",
+  "\u00df",
+  "\u1e9e",
+  "\u01c4",
+  "\u01c5",
+  "\u01c6",
+  "\u03c3",
+  "\u03a3",
+  "\u03c2",
+  "\u0130",
+  "\u0131",
   "i",
   "I",
-  "Ω",
-  "ω",
-  "é",
-  "é",
+  "\u2126",
+  "\u03c9",
+  "\u00e9",
+  "e\u0301",
   "",
   "1",
   "01",
@@ -312,21 +312,21 @@ export const NAME_POOL: readonly string[] = [
   "prototype",
   "__defineGetter__",
   "\u0000",
-  "‮",
-  "​",
-  " ",
+  "\u202e",
+  "\u200b",
+  "\u2028",
   // Case pairs Unicode added after 15.0 (finding F1: Go 1.26's tables, the fold table's until it was
   // regenerated with Go 1.27): they tell a drift between the table and the Go toolchain.
-  "Ᲊ", // Cyrillic capital TJE (16.0) and its small letter
-  "ᲊ",
-  "Ɤ", // Latin capital ramshorn (16.0), small U+0264
-  "ɤ",
-  "Ƛ", // Latin capital lambda with stroke (16.0), small U+019B
-  "ƛ",
+  "\u1c89", // Cyrillic capital TJE (16.0) and its small letter
+  "\u1c8a",
+  "\ua7cb", // Latin capital ramshorn (16.0), small U+0264
+  "\u0264",
+  "\ua7dc", // Latin capital lambda with stroke (16.0), small U+019B
+  "\u019b",
   "\u{10d50}", // Garay capital (16.0) and small
   "\u{10d70}",
-  "꟎", // Unicode 17.0 Latin additions
-  "꟏",
+  "\ua7ce", // Unicode 17.0 Latin additions
+  "\ua7cf",
 ];
 
 export const nameArb: fc.Arbitrary<string> = fc.oneof(
@@ -544,7 +544,9 @@ export const statementArb: fc.Arbitrary<Statement> = fc
 /** A text that breaks the statement's text rule. */
 export const badIdentifierArb: fc.Arbitrary<string> = fc.oneof(
   fc.constant(""),
-  fc.constantFrom(" ", '"', "\\", "\u007f", "é", "a b", "x\n", "\u0000"),
+  fc.constantFrom(" ", '"', "\\", "\u007f", "\u00e9", "a b", "x\n", "\u0000"),
   identifierArb.map((s) => s.padEnd(129, "x")),
-  fc.tuple(identifierArb, pick([...INVISIBLE_POOL, " ", '"', "\\", "é"])).map(([s, c]) => s + c),
+  fc
+    .tuple(identifierArb, pick([...INVISIBLE_POOL, " ", '"', "\\", "\u00e9"]))
+    .map(([s, c]) => s + c),
 );

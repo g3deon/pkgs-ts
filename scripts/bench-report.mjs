@@ -94,7 +94,7 @@ const median = (xs) => {
 function time(ns) {
   if (ns === undefined) return "";
   if (ns < 1e3) return `${ns.toFixed(ns < 10 ? 2 : 1)} ns`;
-  if (ns < 1e6) return `${(ns / 1e3).toFixed(ns < 1e4 ? 2 : 1)} µs`;
+  if (ns < 1e6) return `${(ns / 1e3).toFixed(ns < 1e4 ? 2 : 1)} \u00b5s`;
   if (ns < 1e9) return `${(ns / 1e6).toFixed(ns < 1e7 ? 2 : 1)} ms`;
   return `${(ns / 1e9).toFixed(2)} s`;
 }
@@ -196,7 +196,7 @@ function table() {
     "",
     "**How to read it.** Each cell is the median, over the runs, of mitata's p50 (the median sample of",
     "one run), so one disturbed run or a burst of interference inside a run moves it little. *Spread* is",
-    "(slowest run − fastest run) / median: the run-to-run noise of that line. Numbers from different",
+    "(slowest run \u2212 fastest run) / median: the run-to-run noise of that line. Numbers from different",
     "machines, or from runs under different load, are not comparable; compare lines of one table.",
     "",
     `**Noise.** ${spreadLine}.`,

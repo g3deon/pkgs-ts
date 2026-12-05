@@ -95,6 +95,22 @@ none is `it.fails` any more. How each was fixed:
   (same file).
 - P1: `Denied.covers` of a non-string is `true` (fails closed).
 - P2: `buildGrant` and `newCatalog` read each list once, into a copy that is checked and stored.
+- P3: `newCatalog` reads only an own `scopes`, and a catalog stores an own (possibly empty) `scopes`
+  for every permission, so a polluted `Object.prototype.scopes` is never read
+  (`permissions/tests/hardening.test.ts`).
+- P4: `buildGrant` detaches every resource ID (`detach`: interned, or a copy for an ID that looks like an
+  array index), so a set no longer keeps the 1 MiB document it was read from; the test measures the
+  heap after a collection, with a control (same file). Cost: 13 to 95 percent more parse time,
+  `packages/permissions/README.md`.
+- A6: CI actions are pinned by commit SHA (the same majors: checkout v4, setup-node v4, setup-bun v2),
+  the workflow has `permissions: contents: read`, and both packages have a `prepack` that builds `dist`.
+- The unkilled memory-bound mutants: the string list of `Scanner.strings` is pinned by a test of the
+  list it returns (`permissions/tests/hardening.test.ts`). The caps in `scanSet` and `scanCatalog`
+  only bound a private array that is never observable except as memory, and are left to the heap test.
+- Not changed: P6 (information: merging is quadratic but bounded by the caps) and P7 (information: the
+  `"reason" in x` checks read inherited properties; they fail closed, and a polluted prototype is
+  already a compromised process; replacing them means rewriting about thirty type narrowings).
+- `.superpowers/` is ignored; CLAUDE.md, AGENTS.md and `skills-lock.json` are in the repository.
 
 Before the fixes each pinning test was `it.fails`; when a finding was fixed, vitest reported the unexpected
 pass and the test was flipped to `it(...)`.
@@ -130,6 +146,7 @@ duck-typed object, a 32-character string as `argsHash`, out-of-range nonce bytes
 2. **Where the failing-known tests live.** This branch keeps every known finding as `it.fails`, so
    `bun run check` is green and each fix announces itself. Decide whether these tests should go onto
    the PR branch in this form, or wait as plain `it(...)` tests that land with each fix.
-3. **Benchmark numbers.** The saved session ran under load (median 100% CPU busy, median spread 15%),
-   so treat it as provisional. Rerun `just bench-save` on an idle machine before quoting any number or
-   comparing it to the Go twins.
+3. **Benchmark numbers.** `just bench-save` was rerun on 2026-12-05 (twice: once as it is, once pinned
+   to four cores at high priority). Both sessions were noisy (median spread 53 to 63 percent, other
+   programs using 30 to 40 percent of the CPU) and the numbers in the READMEs are from the pinned one.
+   Rerun on a machine at rest before quoting any number or comparing it to the Go twins.

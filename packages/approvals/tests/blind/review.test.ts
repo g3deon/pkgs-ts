@@ -121,7 +121,7 @@ const mismatch = (field: string): Want => ({
   message: `91903 The approval is for another action field=${field}`,
 });
 
-describe("blind: reviewApproval — what passes and what it gives (README 'The review')", () => {
+describe("blind: reviewApproval \u2014 what passes and what it gives (README 'The review')", () => {
   it("blind: an honest approval passes and the review gives the statement, challenge, canonical texts and times", () => {
     const i = issue();
     const r = must(
@@ -168,7 +168,7 @@ describe("blind: reviewApproval — what passes and what it gives (README 'The r
   });
 });
 
-describe("blind: reviewApproval — what does not match is refused (README checks 5 and 7)", () => {
+describe("blind: reviewApproval \u2014 what does not match is refused (README checks 5 and 7)", () => {
   it("blind: other arguments than the statement's are mismatch field=argsHash, with the Go message", () => {
     const i = issue();
     refused(review(i, { now: T + 10, expect: EXPECT }, `{"deleteAll":true}`), mismatch("argsHash"));
@@ -362,7 +362,7 @@ describe("blind: reviewApproval — what does not match is refused (README check
   });
 });
 
-describe("blind: reviewApproval — the order of the checks (README checks 1 to 7)", () => {
+describe("blind: reviewApproval \u2014 the order of the checks (README checks 1 to 7)", () => {
   it("blind: unsupported suite is reported after arguments and parsing, before any field mismatch", () => {
     const i = issue();
     const doc = swap(i.doc, `"suite":"webauthn-es256"`, `"suite":"webauthn-es384"`);
@@ -432,7 +432,7 @@ describe("blind: reviewApproval — the order of the checks (README checks 1 to 
       part: "statement",
       reason: "Missing member",
     });
-    refused(review({ doc: `﻿${i.doc}`, challenge: i.challenge }, { now: T, expect: EXPECT }), {
+    refused(review({ doc: `\ufeff${i.doc}`, challenge: i.challenge }, { now: T, expect: EXPECT }), {
       code: 91901,
       kind: "malformed",
       part: "json",
@@ -480,7 +480,7 @@ describe("blind: reviewApproval — the order of the checks (README checks 1 to 
   });
 });
 
-describe("blind: reviewApproval — lifetime boundaries (README: MaxTTL 10 s to 15 min, default 5 min; skew 0 to 2 min, default 30 s)", () => {
+describe("blind: reviewApproval \u2014 lifetime boundaries (README: MaxTTL 10 s to 15 min, default 5 min; skew 0 to 2 min, default 30 s)", () => {
   it("blind: issuedAt up to now + skew passes, one second more is not_yet_valid (default, 0 = default, 120)", () => {
     const i = issue();
     const nyv: Want = {
@@ -504,7 +504,7 @@ describe("blind: reviewApproval — lifetime boundaries (README: MaxTTL 10 s to 
     refused(review(i, { now: T - 2, policy: { clockSkewSeconds: 1 }, expect: EXPECT }), nyv);
   });
 
-  it("blind: now = expiresAt − 1 passes with one second left; now = expiresAt is expired", () => {
+  it("blind: now = expiresAt \u2212 1 passes with one second left; now = expiresAt is expired", () => {
     const i = issue();
     const last = must(review(i, { now: T + 119, expect: EXPECT }));
     expect(last.secondsLeft).toBe(1);
@@ -628,14 +628,14 @@ describe("blind: reviewApproval — lifetime boundaries (README: MaxTTL 10 s to 
   });
 });
 
-describe("blind: reviewApproval — what it computes it computes itself", () => {
+describe("blind: reviewApproval \u2014 what it computes it computes itself", () => {
   it("blind: the review's challenge and canonical arguments are recomputed, equal to an independent canonicalize", () => {
     const args = ` {"z":[3,2,1],"a":{"\\u0062":"\\u00e9"}} `;
     const canon = must(canonicalize(args, 1 << 16));
     const i = issue({ argsHash: must(argsHash(args)) });
     const r = must(review(i, { now: T, expect: EXPECT }, args));
     expect(r.canonical.args).toBe(canon);
-    expect(canon).toBe(`{"a":{"b":"é"},"z":[3,2,1]}`);
+    expect(canon).toBe(`{"a":{"b":"\u00e9"},"z":[3,2,1]}`);
     expect(Array.from(r.challenge)).toEqual(Array.from(must(statementChallenge(r.statement))));
     // A respelled statement document is still one statement: same canonical text, same challenge.
     const respelled = ` ${swap(i.doc, `"host":"host_01"`, `"host" : "host\\u005f01"`)}\n`;

@@ -141,7 +141,7 @@ describe("sets under fuzzing", () => {
       const tokenArb = fc
         .tuple(
           fc.stringMatching(/^[A-Za-z0-9]{10,20}$/),
-          fc.constantFrom("", "!", " ", "/", "é", "Q".repeat(60)),
+          fc.constantFrom("", "!", " ", "/", "\u00e9", "Q".repeat(60)),
         )
         .map(([t, bad]) => `Tk${t}${bad}`);
       fc.assert(
@@ -181,7 +181,7 @@ describe("sets under fuzzing", () => {
     "a grant stores the resources it validated, even from a list that changes between reads (P2)",
     () => {
       fc.assert(
-        fc.property(fc.constantFrom("../x", "", "a b", "é"), fc.boolean(), (bad, deny) => {
+        fc.property(fc.constantFrom("../x", "", "a b", "\u00e9"), fc.boolean(), (bad, deny) => {
           let reads = 0;
           const list = new Proxy(["ok"], {
             get(target, k, receiver) {

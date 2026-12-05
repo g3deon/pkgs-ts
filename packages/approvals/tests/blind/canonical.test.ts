@@ -1,6 +1,6 @@
 // Blind tests of the RFC 8785 canonical form, from spec/jcs-doc.go (Canonicalize), the README ("The strict
-// reader and the integer policy": canonical, tree, __proto__) and RFC 8785 §3.2.2.2 / §3.2.3 as quoted in
-// spec/2026-12-04-approvals-security-review.md §8.
+// reader and the integer policy": canonical, tree, __proto__) and RFC 8785 \u00a73.2.2.2 / \u00a73.2.3 as quoted in
+// spec/2026-12-04-approvals-security-review.md \u00a78.
 
 import { argsHash, type Result } from "@g3deon/approvals";
 import {
@@ -25,7 +25,7 @@ function must<T>(r: Result<T>): T {
 const canon = (doc: string): string => must(canonicalize(doc, LIMIT));
 
 describe("blind: canonical form (RFC 8785)", () => {
-  it("blind: the README example — members sorted recursively, whitespace dropped, arrays kept", () => {
+  it("blind: the README example \u2014 members sorted recursively, whitespace dropped, arrays kept", () => {
     expect(canon(` {"b": 2, "a": {"y": 1, "x": [true, null]}} `)).toBe(
       `{"a":{"x":[true,null],"y":1},"b":2}`,
     );
@@ -34,7 +34,7 @@ describe("blind: canonical form (RFC 8785)", () => {
     );
   });
 
-  it("blind: RFC 8785 §3.2.3 sorting example (string values only), by UTF-16 code units", () => {
+  it("blind: RFC 8785 \u00a73.2.3 sorting example (string values only), by UTF-16 code units", () => {
     const doc =
       `{"\\u20ac":"Euro Sign","\\r":"Carriage Return","\\ufb33":"Hebrew Letter Dalet With Dagesh",` +
       `"1":"One","\\ud83d\\ude00":"Emoji: Grinning Face","\\u0080":"Control",` +
@@ -53,7 +53,7 @@ describe("blind: canonical form (RFC 8785)", () => {
     expect(canon(`{"\ufffd":1,"\u{10000}":2,"z":3}`)).toBe(`{"z":3,"\u{10000}":2,"\ufffd":1}`);
   });
 
-  it("blind: strings are escaped exactly as RFC 8785 §3.2.2.2, in values and in names", () => {
+  it("blind: strings are escaped exactly as RFC 8785 \u00a73.2.2.2, in values and in names", () => {
     const doc = `"\\u0008\\u0009\\u000A\\u000c\\u000D\\u0000\\u0001\\u001F\\u000b\\u0022\\u005C\\/\\u007F\\u00e9\\u2028\\u20AC"`;
     const want = `"\\b\\t\\n\\f\\r\\u0000\\u0001\\u001f\\u000b\\"\\\\/\u007f\u00e9\u2028\u20ac"`;
     expect(canon(doc)).toBe(want);

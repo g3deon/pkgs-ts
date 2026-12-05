@@ -67,8 +67,8 @@ const isDocumented = (ch: string): boolean => ch !== " " && DOCUMENTED.test(ch);
 
 // Strong right-to-left letters and Arabic-Indic digits, which a renderer reorders.
 const RTL =
-  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\p{Script=Cypriot}٠-٩۰-۹]/u;
-const OPAQUE = /[￼\p{Cn}]| {2}/u;
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}\p{Script=Cypriot}\u0660-\u0669\u06f0-\u06f9]/u;
+const OPAQUE = /[\ufffc\p{Cn}]| {2}/u;
 
 function rawChars(display: string): string[] {
   return [...display];

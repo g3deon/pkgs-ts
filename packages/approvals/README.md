@@ -421,40 +421,69 @@ has the review, the display and the receipt builder, which the Go package leaves
 
 ## Performance
 
-Measured with `bun run bench` (mitata) on an Intel i7-12700H, Node 24.12, Windows; one run, numbers
-vary a few percent between runs.
+Measured by `scripts/bench-save.sh` (`bench/run.ts`, mitata, on the built package, in plain Node and in
+Bun, five interleaved runs each) on an Intel i7-12700H laptop, Windows 11, Node v24.12.0 and Bun 1.4.4,
+on 2026-12-05. Each cell is the median over the runs of mitata's median sample. **This machine was not
+quiet**: other programs kept it 30 to 40 percent busy, and the runs of one line differ from each other by
+about 50 percent (the spread is in [`docs/bench/results.md`](../../docs/bench/results.md), with the raw
+output), so read these as orders of magnitude and compare lines of one table, never one session with
+another. Bundle size, minified and gzipped, is about 9.9 KB for `@g3deon/approvals` and 4.9 KB for its
+`jcs` entry point, with no dependency and no `node:` import ([`docs/bench/size.md`](../../docs/bench/size.md)).
 
-| Operation | Time |
-|---|---|
-| `jcs.parse`, 100 B of arguments | 4 µs (`JSON.parse`: 1 µs) |
-| `jcs.parse`, 1.5 KB of members | 60 to 90 µs (`JSON.parse`: 12 µs) |
-| `jcs.parse`, 256 KiB array of objects | 8 ms (`JSON.parse`: 3 ms) |
-| `jcs.canonicalize`, 100 B of arguments | 7 to 10 µs |
-| `argsHash`, 100 B of arguments | 16 to 19 µs |
-| `statementChallenge` | 21 to 23 µs |
-| `reviewApproval`, typical | 60 to 100 µs |
-| `parseReceipt` | 31 to 33 µs |
-| SHA-256 of 64 B: this, `node:crypto`, Web Crypto | 3.8 µs, 4.3 µs, 67 µs |
-| SHA-256 of 1 MiB: this, `node:crypto`, Web Crypto | 11 ms, 0.7 ms, 1.3 ms |
-| `jcs.parse`, an object of 120 names: ASCII, non-ASCII | 65 to 70 µs, 190 µs |
-| `jcs.parse`, an object of 2,000 names: ASCII, non-ASCII | 1.2 ms, 3.8 ms |
-| `jcs.canonical` of a parsed tree, 120 members; 256 KiB array (a plain version: 34 µs; 9.8 ms) | 23 µs; 3.8 ms |
+| Operation | Node | Bun |
+|---|---:|---:|
+| `jcs.parse`, 100 B of arguments | 2.66 µs | 3.50 µs |
+| `JSON.parse`, the same (reads less: see below) | 758.0 ns | 200.0 ns |
+| `jcs.parse`, 1.5 KB of members | 41.5 µs | 56.5 µs |
+| `JSON.parse`, the same | 7.34 µs | 3.67 µs |
+| `jcs.parse`, 256 KiB array of objects | 5.94 ms | 7.33 ms |
+| `JSON.parse`, the same | 1.70 ms | 970.1 µs |
+| `jcs.parse`, an object of 120 ASCII names | 51.6 µs | 61.8 µs |
+| `jcs.parse`, an object of 120 non-ASCII names | 109.3 µs | 154.8 µs |
+| `jcs.parse`, an object of 2,000 ASCII names | 850.4 µs | 975.2 µs |
+| `jcs.parse`, an object of 2,000 non-ASCII names | 2.15 ms | 2.93 ms |
+| `jcs.canonicalize`, 100 B of arguments | 5.35 µs | 3.55 µs |
+| `jcs.canonical` of a parsed tree, 120 members in order (a plain writer: see below) | 16.2 µs | 8.93 µs |
+| `argsHash`, 100 B of arguments | 8.77 µs | 6.97 µs |
+| `argsHash`, 256 KiB array of objects | 10.8 ms | 12.3 ms |
+| `statementChallenge` | 8.69 µs | 9.53 µs |
+| `reviewApproval`, typical (339 B of arguments, 64 B of evidence) | 44.4 µs | 43.7 µs |
+| `reviewApproval`, 4 KiB of arguments, 1 KiB of evidence | 281.8 µs | 249.2 µs |
+| `reviewApproval`, 256 KiB of arguments (the cap) | 16.7 ms | 17.7 ms |
+| `parseReceipt` | 17.6 µs | 28.7 µs |
+| SHA-256 of 64 B: this | 2.67 µs | 1.61 µs |
+| SHA-256 of 64 B: `node:crypto` | 1.30 µs | 450.1 ns |
+| SHA-256 of 64 B: Web Crypto | 61.2 µs | 33.4 µs |
+| SHA-256 of 1 MiB: this | 9.08 ms | 7.56 ms |
+| SHA-256 of 1 MiB: `node:crypto` | 664.4 µs | 577.8 µs |
+| SHA-256 of 1 MiB: Web Crypto | 1.25 ms | 696.0 µs |
+| `escapeInvisible`, 64 KiB of ASCII | 151.9 µs | 50.5 µs |
+| `escapeInvisible`, 64 KiB of visible non-ASCII | 2.98 ms | 868.7 µs |
+| `escapeInvisible`, 64 KiB of invisible characters | 5.34 ms | 5.48 ms |
 
-The strict reader is three to six times slower than the native `JSON.parse`, which is the price of one
-reading per document; an approval parses a document once, so it costs microseconds. For small inputs the
-synchronous SHA-256 beats Web Crypto, whose asynchronous call costs more than the hash; for megabytes it
-loses to it by an order of magnitude, and that is when to hash with Web Crypto. Cutting the reader's
-duplicate-name check removes about a third of its time on a document of many members (measured), and
-that check is the one that makes the reading unambiguous, so it stays. A name with a non-ASCII character
-costs about three times an ASCII one, because its folding key goes through the table.
+The strict reader is three to six times slower than the native `JSON.parse`, which is the price of one reading with a closed list of refusals
+and no ambiguity; an approval parses a document once, so it costs microseconds. `JSON.parse` is not an
+alternative: it accepts what this refuses. For small inputs the synchronous SHA-256 is faster than Web
+Crypto, whose asynchronous call costs more than the hash; for a megabyte it loses to it by about
+seven times (and to `node:crypto` by about fourteen), and that is when to hash with Web Crypto. Cutting the reader's duplicate-name check
+removes about a third of its time on a document of many members (measured), and that check is the one that
+makes the reading unambiguous, so it stays. A name with a non-ASCII character costs about two to three
+times an ASCII one, because its folding key goes through the table.
 
 The canonical writer is benchmarked against a plain one (an array of parts, a sort of every object, the
-engine's serializer for strings) on the same tree: it is 1.4 times faster on members and 2.6 times on a
-large array. The benchmark found that its own loop for strings lost to `JSON.stringify` from about 25
-characters (2 times at 64, 7 times at 4,096), so `jcs.quote` uses the engine's serializer above 24
-characters, where it writes the same bytes for every string the reader returns, and keeps its loop for
-the short names that are most of a document. The tests check the two paths against each other on every
-code point, and that the work grows linearly with the document (they fail on a quadratic name check).
+engine's serializer for strings) on the same tree: it is faster on members and on a large array (the group
+`the canonical writer against a plain one`). The same benchmark found that its own loop for strings lost to
+`JSON.stringify` from about 25 characters, so `jcs.quote` uses the engine's serializer above 24
+characters, where it writes the same bytes for every string the reader returns, and keeps its loop for the
+short names that are most of a document. The tests check the two paths against each other on every code
+point, and that the work grows linearly with the document (they fail on a quadratic name check).
+
+**What the display's escapes cost.** Escaping the right-to-left blocks, the unassigned code points and
+the spaces that a renderer may drop made `escapeInvisible` slower than it was (group `display: this
+escapeInvisible against the one before the bidi and space escapes`, Node): about the same on ASCII, 1.7
+times on visible non-ASCII text and 1.8 times on text with Hebrew letters. It runs once per approval, on
+a document of kilobytes, so that is microseconds; it was not optimized, because nothing shows that it
+matters.
 
 ## Development
 

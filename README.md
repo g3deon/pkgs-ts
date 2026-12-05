@@ -52,6 +52,52 @@ import { allows, mustRequire, parseSet } from "@g3deon/permissions";
 - Each package is published on its own, so an app installs only what it uses.
 - No runtime dependencies unless a benchmark kept in the repository justifies one. There are none.
 
+## Tests
+
+Each kind of test answers a different question, and they all run from the root:
+
+| Kind | Where | What it shows | Run with |
+|---|---|---|---|
+| Go vectors | `packages/*/tests/vectors.test.ts` | the Go twin's own vector files pass byte for byte | `bun run check` |
+| Differential | `packages/*/tests/differential.test.ts` | what the real Go packages answered to a large deterministic corpus, replayed | `bun run check` |
+| Live Go oracle | `packages/*/tests/fuzz/diff.ts`, `tools/fuzz-oracle` | fresh random inputs sent to a Go program built with go1.27.4: no mismatch | `just fuzz-diff 300000` |
+| Properties | `packages/*/tests/fuzz`, `packages/permissions/tests/property.test.ts` | fast-check properties of the reader, the canonical form, statements, the display and the decisions | `just fuzz 200000` |
+| Blind | `packages/*/tests/blind` | tests written by an agent that saw only the public types, the READMEs and the Go specs | `bun run check` |
+| Security, hostile input | `tests/security.test.ts`, `tests/hardening.test.ts` | prototype pollution, run-time types, lists that change between reads, a set keeping its document | `bun run check` |
+| Performance | `tests/performance.test.ts`, `tests/allocation.test.ts` | cost grows linearly with the document, hot paths allocate nothing, no copy while hashing | `bun run check` |
+| Examples | `tests/examples*`, `tests/readme.test.ts` | every example in a README compiles, runs and is shown exactly as run | `bun run check` |
+
+The reasons behind each finding, and the test that pins it, are in
+[`docs/testing`](docs/testing/2026-12-05-pr1-coverage.md) and [`docs/fuzz`](docs/fuzz/2026-12-05-pr1-fuzz.md).
+
+## Benchmarks
+
+`bun run bench` prints each package's benchmarks once (mitata, on the built package, in plain Node).
+`just bench-save` runs them five times under Node and Bun, interleaved, and keeps the raw output, the
+median table and the bundle sizes in [`docs/bench`](docs/bench). The session of 2026-12-05 (an i7-12700H
+laptop, Node 24.12.0, Bun 1.4.4) gave, in Node:
+
+| | Median |
+|---|---:|
+| `allows` (a permission check) | 13 to 60 ns, no allocation |
+| `parseSet`, a typical set of 28 entries | 31 µs |
+| `jcs.parse`, 100 B of arguments | 2.7 µs (`JSON.parse`: 0.8 µs) |
+| `argsHash`, 100 B of arguments | 8.8 µs |
+| `statementChallenge` | 8.7 µs |
+| `reviewApproval`, typical | 68 µs |
+| Bundle, minified and gzipped | 9.9 KB approvals, 7.7 KB permissions, no dependency |
+
+**These numbers are rough.** The machine was not quiet (other programs kept it 30 to 40 percent busy)
+and the runs of one line differ from each other by about 50 percent; pinning the benchmark to four
+cores and raising its priority barely changed that. Compare lines of one table, never sessions or
+machines. Each package's README has the full table, what it was compared with, and what each
+optimization cost or gained; a claim that a benchmark did not reproduce was taken out.
+
+## Agents
+
+[`CLAUDE.md`](CLAUDE.md) holds the instructions for every coding agent here, and `skills-lock.json`
+pins their skills. `just skills` restores them with `g3`, from [`g3deon/tools`](https://github.com/g3deon/tools).
+
 ## Repository
 
 ```

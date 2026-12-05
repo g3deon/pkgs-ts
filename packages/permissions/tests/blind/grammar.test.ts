@@ -59,8 +59,8 @@ describe("permission grammar", () => {
     ["", "Empty"],
     ["a".repeat(128), "Too long"],
     // ambiguity: "more than 127 bytes" is read as UTF-8 bytes, not UTF-16 units (64 chars, 128 bytes).
-    ["é".repeat(64), "Too long"],
-    ["é".repeat(63), "Invalid character"],
+    ["\u00e9".repeat(64), "Too long"],
+    ["\u00e9".repeat(63), "Invalid character"],
     ["atta:jobs.*", "Invalid character"],
     ["*", "Invalid character"],
     ["atta:*.*", "Invalid character"],
@@ -71,8 +71,8 @@ describe("permission grammar", () => {
     [" atta:jobs.retry", "Invalid character"],
     ["atta:jobs.retry ", "Invalid character"],
     ["atta:jobs.retry\n", "Invalid character"],
-    ["atta:jobs.retrý", "Invalid character"],
-    ["atta：jobs.retry", "Invalid character"],
+    ["atta:jobs.retr\u00fd", "Invalid character"],
+    ["atta\uff1ajobs.retry", "Invalid character"],
     ["atta:jobs.retry\u0000", "Invalid character"],
     ["attajobs", "No service"],
     ["atta.jobs.retry", "No service"],
@@ -149,11 +149,11 @@ describe("resource IDs", () => {
     ["a:b"],
     ["urn:x:1"],
     ["a@b.c"],
-    ["é"],
+    ["\u00e9"],
     ["*"],
     ["a/b"],
     ["a\u0000"],
-    ["١"],
+    ["\u0661"],
   ])("blind: %j is not a resource ID", (id) => {
     const e = fault(newGrant(sel, [id]));
     expect(e.kind).toBe("invalid_grant");

@@ -415,13 +415,13 @@ group("the statement: its bytes, its challenge, reading it back", () => {
 // document full of zero-width, bidirectional and no-break characters is the worst one (every
 // character escaped as six).
 function invisibleHeavy(bytes: number): string {
-  const unit = "a​b‮c d﻿e⁦f­";
+  const unit = "a\u200bb\u202ec\u00a0d\ufeffe\u2066f\u00ad";
   let text = "";
   while (enc.encode(text).length + enc.encode(unit).length + 12 <= bytes) text += unit;
   return `{"note":"${text}"}`;
 }
 function nonAsciiVisible(bytes: number): string {
-  const unit = "café ñandú € 中文 \u{1F600} ";
+  const unit = "caf\u00e9 \u00f1and\u00fa \u20ac \u4e2d\u6587 \u{1F600} ";
   let text = "";
   while (enc.encode(text).length + enc.encode(unit).length + 12 <= bytes) text += unit;
   return `{"note":"${text}"}`;
@@ -468,6 +468,41 @@ const reviews = sized.map((s) => {
   };
   must(reviewApproval(request, { now: 1764699890, expect: expected }));
   return { label: s.label, request };
+});
+
+// The display before the review's findings A1 and A2: the same escapes without the right-to-left
+// blocks, the unassigned code points, U+FFFC and the second pass for spaces. It stays here to say what
+// those two escapes cost; the text is built from code points so this file holds no invisible character.
+const BS = String.fromCharCode(92);
+const BEFORE = new RegExp(
+  `[${["Cc", "Cf", "Zl", "Zp", "Zs", "Co"].map((c) => `${BS}p{${c}}`).join("")}${BS}p{Default_Ignorable_Code_Point}${BS}u{2800}]`,
+  "gu",
+);
+function escapeBefore(text: string): string {
+  return text.replace(BEFORE, (match) =>
+    match === " "
+      ? match
+      : Array.from(
+          { length: match.length },
+          (_, i) => `${BS}u${match.charCodeAt(i).toString(16).padStart(4, "0")}`,
+        ).join(""),
+  );
+}
+
+const displayInputs = {
+  "ASCII, 60 KB": '{"id":12345,"name":"item number 42","tags":["a","b"]}'.repeat(1200),
+  "visible non-ASCII, 80 KB":
+    `caf${String.fromCharCode(233)} ${String.fromCharCode(0x4e2d, 0x6587)} ${String.fromCodePoint(0x1f600)} ${String.fromCharCode(0x416)} `.repeat(
+      4000,
+    ),
+  "Hebrew and ASCII, 30 KB": `${String.fromCharCode(0x5d0, 0x5d1)} abc `.repeat(2000),
+};
+
+group("display: this escapeInvisible against the one before the bidi and space escapes", () => {
+  for (const [label, text] of Object.entries(displayInputs)) {
+    bench(`escapeInvisible before, ${label}`, () => do_not_optimize(escapeBefore(text)));
+    bench(`escapeInvisible now, ${label}`, () => do_not_optimize(escapeInvisible(text)));
+  }
 });
 
 group("reviewApproval end to end (1 KiB evidence), by size of the arguments", () => {
