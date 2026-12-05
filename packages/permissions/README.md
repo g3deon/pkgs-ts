@@ -421,55 +421,55 @@ What differs, on purpose, because the languages do:
 ## Performance
 
 Measured by `scripts/bench-save.sh` (`bench/run.ts`, mitata, on the built package, in plain Node and in
-Bun, five interleaved runs each) on an Intel i7-12700H laptop, Windows 11, Node v24.12.0 and Bun 1.4.4,
-on 2026-12-05. Each cell is the median over the runs of mitata's median sample. **This machine was not
-quiet**: other programs kept it 30 to 40 percent busy, and the runs of one line differ from each other by
-about 50 percent (the spread is in [`docs/bench/results.md`](../../docs/bench/results.md), with the raw
-output), so read these as orders of magnitude and compare lines of one table, never one session with
-another. A case that allocates (a requirement, a coverage, a parsed set) moves with the garbage
+Bun, five interleaved runs each) on an Apple M5, macOS, Node v24.19.0 and Bun 1.4.4, at rest and
+plugged in, on 2026-12-05. Every benchmark kept in the repository comes from this one machine. Each cell
+is the median over the runs of mitata's median sample. The runs of one line differ from each other by a
+median of 11 percent under Node and 12 under Bun (the spread of each line is in
+[`docs/bench/results.md`](../../docs/bench/results.md), with the raw output); compare lines of one
+table, never one session with another. A case that allocates (a requirement, a coverage, a parsed set) moves with the garbage
 collector.
 
 | Case | Node | Bun |
 |---|---:|---:|
-| allows, a list holds the resource (no denials) | 39.8 ns | 39.3 ns |
-| allows, a list does not hold it (no denials) | 57.2 ns | 64.9 ns |
-| allows, an own grant on an owned resource | 26.8 ns | 13.9 ns |
-| allows, a requirement with no scope | 12.9 ns | 21.6 ns |
-| allows, a list hit with denials in the set | 44.6 ns | 58.7 ns |
-| allows, refused by a denial | 30.4 ns | 90.3 ns |
-| denies | 31.5 ns | 53.2 ns |
-| set.can, a granted text | 12.2 ns | 21.7 ns |
-| set.can, an absent text | 10.3 ns | 5.08 ns |
-| coverage.covers | 42.0 ns | 75.1 ns |
-| newRequirement(permission, resource) | 1.60 µs | 700.3 ns |
-| requirement.on(resource) | 137.7 ns | 105.0 ns |
-| requirement.on(resource).owned(true) | 237.1 ns | 178.7 ns |
-| set.coverage(permission) | 1.90 µs | 514.5 ns |
-| set.denied(permission) | 1.06 µs | 308.5 ns |
-| parseSet, typical (28 entries, 710 bytes) | 31.1 µs | 22.5 µs |
-| parseSet, the largest document (1020 KiB of full grants) | 35.1 ms | 115.2 ms |
-| set.toCanonicalJSON, typical | 4.64 µs | 3.40 µs |
-| parseCatalog, 24 permissions | 39.6 µs | 40.4 µs |
-| newCatalog, 24 permissions | 13.4 µs | 18.8 µs |
+| allows, a list holds the resource (no denials) | 12.7 ns | 15.9 ns |
+| allows, a list does not hold it (no denials) | 18.9 ns | 22.9 ns |
+| allows, an own grant on an owned resource | 7.96 ns | 6.14 ns |
+| allows, a requirement with no scope | 5.97 ns | 9.72 ns |
+| allows, a list hit with denials in the set | 15.2 ns | 22.8 ns |
+| allows, refused by a denial | 10.2 ns | 22.0 ns |
+| denies | 9.83 ns | 22.6 ns |
+| set.can, a granted text | 6.16 ns | 10.6 ns |
+| set.can, an absent text | 2.54 ns | 2.76 ns |
+| coverage.covers | 15.9 ns | 26.8 ns |
+| newRequirement(permission, resource) | 346.5 ns | 172.4 ns |
+| requirement.on(resource) | 38.8 ns | 36.0 ns |
+| requirement.on(resource).owned(true) | 69.6 ns | 57.6 ns |
+| set.coverage(permission) | 219.6 ns | 140.6 ns |
+| set.denied(permission) | 182.1 ns | 118.0 ns |
+| parseSet, typical (28 entries, 710 bytes) | 10.1 µs | 6.69 µs |
+| parseSet, the largest document (1020 KiB of full grants) | 11.7 ms | 19.6 ms |
+| set.toCanonicalJSON, typical | 1.50 µs | 962.9 ns |
+| parseCatalog, 24 permissions | 11.2 µs | 10.1 µs |
+| newCatalog, 24 permissions | 3.70 µs | 4.78 µs |
 
 Against the engine's own `JSON.parse` on the same text (which reads far less: no grammar, no caps, no
-scopes), in Node: `parseSet` of a 64 KiB document of 746 entries takes 3.51 ms where `JSON.parse` of
-the same text takes 516.4 µs.
+scopes), in Node: `parseSet` of a 64 KiB document of 746 entries takes 837.1 µs where `JSON.parse` of
+the same text takes 147.3 µs.
 
 The hot paths (`allows`, `denies`, `can`, `covers`) are a few `Map` lookups and a binary search, and they
 allocate nothing: `tests/allocation.test.ts` runs 400,000 rounds of all of them and counts zero garbage
 collections, and counts some in a control that does allocate. The texts a set and a requirement look up
 are internalized when they are built, because a string built by concatenation (the `.all` and `.own`
-keys) is slow as a `Map` key: 26 ns a lookup against 9 ns when interned, in the group `intern` of the
-benchmark (a string cut from a larger text was measured too and is not slower on this engine). That is
-why building costs a microsecond and checking costs tens of nanoseconds. `set.can` is fastest with a
+keys) is slow as a `Map` key: in the group `intern` of the benchmark, the same lookups take 564 ns with
+concatenated keys against 248 ns with interned ones in Node (430 against 323 ns in Bun; keys cut from a
+larger text were measured too and are not slower). That is why building costs hundreds of nanoseconds
+and checking costs a few to tens. `set.can` is fastest with a
 string literal; a text made at run time is hashed once per call.
 
 A resource ID cut from the document would keep the whole document (up to 1 MiB) alive for as long as the
 set lives: 100 sets read from 1 MiB documents held about 100 MiB on Node (for IDs of 13 characters or
-more) and on Bun (for any length). `buildGrant` detaches each ID, which makes a parse slower by 13 to 95
-percent depending on the IDs (1,024 IDs, one run each: UUID-like 0.53 to 0.65 ms, short alphanumeric 0.16
-to 0.31 ms, numeric 0.13 to 0.15 ms), and `tests/hardening.test.ts` fails if a set keeps its document.
+more) and on Bun (for any length). `buildGrant` detaches each ID, a cost the `parseSet` lines above
+include, and `tests/hardening.test.ts` fails if a set keeps its document.
 
 ## Develop
 

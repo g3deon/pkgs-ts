@@ -422,52 +422,51 @@ has the review, the display and the receipt builder, which the Go package leaves
 ## Performance
 
 Measured by `scripts/bench-save.sh` (`bench/run.ts`, mitata, on the built package, in plain Node and in
-Bun, five interleaved runs each) on an Intel i7-12700H laptop, Windows 11, Node v24.12.0 and Bun 1.4.4,
-on 2026-12-05. Each cell is the median over the runs of mitata's median sample. **This machine was not
-quiet**: other programs kept it 30 to 40 percent busy, and the runs of one line differ from each other by
-about 50 percent (the spread is in [`docs/bench/results.md`](../../docs/bench/results.md), with the raw
-output), so read these as orders of magnitude and compare lines of one table, never one session with
-another. Bundle size, minified and gzipped, is about 9.9 KB for `@g3deon/approvals` and 4.9 KB for its
+Bun, five interleaved runs each) on an Apple M5, macOS, Node v24.19.0 and Bun 1.4.4, at rest and
+plugged in, on 2026-12-05. Every benchmark kept in the repository comes from this one machine. Each cell
+is the median over the runs of mitata's median sample. The runs of one line differ from each other by a
+median of 11 percent under Node and 12 under Bun (the spread of each line is in
+[`docs/bench/results.md`](../../docs/bench/results.md), with the raw output); compare lines of one
+table, never one session with another. Bundle size, minified and gzipped, is about 9.9 KB for `@g3deon/approvals` and 4.9 KB for its
 `jcs` entry point, with no dependency and no `node:` import ([`docs/bench/size.md`](../../docs/bench/size.md)).
 
 | Operation | Node | Bun |
 |---|---:|---:|
-| `jcs.parse`, 100 B of arguments | 2.66 µs | 3.50 µs |
-| `JSON.parse`, the same (reads less: see below) | 758.0 ns | 200.0 ns |
-| `jcs.parse`, 1.5 KB of members | 41.5 µs | 56.5 µs |
-| `JSON.parse`, the same | 7.34 µs | 3.67 µs |
-| `jcs.parse`, 256 KiB array of objects | 5.94 ms | 7.33 ms |
-| `JSON.parse`, the same | 1.70 ms | 970.1 µs |
-| `jcs.parse`, an object of 120 ASCII names | 51.6 µs | 61.8 µs |
-| `jcs.parse`, an object of 120 non-ASCII names | 109.3 µs | 154.8 µs |
-| `jcs.parse`, an object of 2,000 ASCII names | 850.4 µs | 975.2 µs |
-| `jcs.parse`, an object of 2,000 non-ASCII names | 2.15 ms | 2.93 ms |
-| `jcs.canonicalize`, 100 B of arguments | 5.35 µs | 3.55 µs |
-| `jcs.canonical` of a parsed tree, 120 members in order (a plain writer: see below) | 16.2 µs | 8.93 µs |
-| `argsHash`, 100 B of arguments | 8.77 µs | 6.97 µs |
-| `argsHash`, 256 KiB array of objects | 10.8 ms | 12.3 ms |
-| `statementChallenge` | 8.69 µs | 9.53 µs |
-| `reviewApproval`, typical (339 B of arguments, 64 B of evidence) | 44.4 µs | 43.7 µs |
-| `reviewApproval`, 4 KiB of arguments, 1 KiB of evidence | 281.8 µs | 249.2 µs |
-| `reviewApproval`, 256 KiB of arguments (the cap) | 16.7 ms | 17.7 ms |
-| `parseReceipt` | 17.6 µs | 28.7 µs |
-| SHA-256 of 64 B: this | 2.67 µs | 1.61 µs |
-| SHA-256 of 64 B: `node:crypto` | 1.30 µs | 450.1 ns |
-| SHA-256 of 64 B: Web Crypto | 61.2 µs | 33.4 µs |
-| SHA-256 of 1 MiB: this | 9.08 ms | 7.56 ms |
-| SHA-256 of 1 MiB: `node:crypto` | 664.4 µs | 577.8 µs |
-| SHA-256 of 1 MiB: Web Crypto | 1.25 ms | 696.0 µs |
-| `escapeInvisible`, 64 KiB of ASCII | 151.9 µs | 50.5 µs |
-| `escapeInvisible`, 64 KiB of visible non-ASCII | 2.98 ms | 868.7 µs |
-| `escapeInvisible`, 64 KiB of invisible characters | 5.34 ms | 5.48 ms |
+| `jcs.parse`, 100 B of arguments | 705.9 ns | 735.9 ns |
+| `JSON.parse`, the same (reads less: see below) | 246.3 ns | 83.0 ns |
+| `jcs.parse`, 1.5 KB of members | 15.1 µs | 12.8 µs |
+| `JSON.parse`, the same | 2.10 µs | 1.22 µs |
+| `jcs.parse`, 256 KiB array of objects | 1.63 ms | 1.84 ms |
+| `JSON.parse`, the same | 515.4 µs | 264.4 µs |
+| `jcs.parse`, an object of 120 ASCII names | 14.5 µs | 13.4 µs |
+| `jcs.parse`, an object of 120 non-ASCII names | 38.3 µs | 34.8 µs |
+| `jcs.parse`, an object of 2,000 ASCII names | 253.2 µs | 202.5 µs |
+| `jcs.parse`, an object of 2,000 non-ASCII names | 710.9 µs | 579.2 µs |
+| `jcs.canonicalize`, 100 B of arguments | 1.15 µs | 947.8 ns |
+| `jcs.canonical` of a parsed tree, 120 members in order (a plain writer: see below) | 3.93 µs | 2.23 µs |
+| `argsHash`, 100 B of arguments | 2.24 µs | 2.18 µs |
+| `argsHash`, 256 KiB array of objects | 3.24 ms | 3.56 ms |
+| `statementChallenge` | 2.33 µs | 2.78 µs |
+| `reviewApproval`, typical (339 B of arguments, 64 B of evidence) | 10.0 µs | 10.8 µs |
+| `reviewApproval`, 4 KiB of arguments, 1 KiB of evidence | 75.6 µs | 80.4 µs |
+| `reviewApproval`, 256 KiB of arguments (the cap) | 4.36 ms | 4.32 ms |
+| `parseReceipt` | 5.59 µs | 4.81 µs |
+| SHA-256 of 64 B: this | 606.3 ns | 597.1 ns |
+| SHA-256 of 64 B: `node:crypto` | 291.0 ns | 125.4 ns |
+| SHA-256 of 64 B: Web Crypto | 7.42 µs | 6.29 µs |
+| SHA-256 of 1 MiB: this | 2.93 ms | 3.76 ms |
+| SHA-256 of 1 MiB: `node:crypto` | 301.5 µs | 319.1 µs |
+| SHA-256 of 1 MiB: Web Crypto | 327.4 µs | 343.5 µs |
+| `escapeInvisible`, 64 KiB of ASCII | 67.4 µs | 19.0 µs |
+| `escapeInvisible`, 64 KiB of visible non-ASCII | 1.01 ms | 269.5 µs |
+| `escapeInvisible`, 64 KiB of invisible characters | 1.42 ms | 1.32 ms |
 
-The strict reader is three to six times slower than the native `JSON.parse`, which is the price of one reading with a closed list of refusals
+The strict reader is three to seven times slower than the native `JSON.parse` in Node, and seven to eleven in Bun, which is the price of one reading with a closed list of refusals
 and no ambiguity; an approval parses a document once, so it costs microseconds. `JSON.parse` is not an
 alternative: it accepts what this refuses. For small inputs the synchronous SHA-256 is faster than Web
-Crypto, whose asynchronous call costs more than the hash; for a megabyte it loses to it by about
-seven times (and to `node:crypto` by about fourteen), and that is when to hash with Web Crypto. Cutting the reader's duplicate-name check
-removes about a third of its time on a document of many members (measured), and that check is the one that
-makes the reading unambiguous, so it stays. A name with a non-ASCII character costs about two to three
+Crypto, whose asynchronous call costs more than the hash; for a megabyte it loses to it, and to `node:crypto`,
+by about nine to eleven times, and that is when to hash with Web Crypto. The reader's duplicate-name check
+is the one that makes the reading unambiguous, so it stays whatever it costs. A name with a non-ASCII character costs about two to three
 times an ASCII one, because its folding key goes through the table.
 
 The canonical writer is benchmarked against a plain one (an array of parts, a sort of every object, the

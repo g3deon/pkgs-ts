@@ -1,4 +1,4 @@
-Bundled with bun 1.4.4 (`bun build --target browser --format esm`, then `--minify`), gzip level 9 and brotli quality 11 from node:zlib (Node 24.12.0).
+Bundled with bun 1.4.4 (`bun build --target browser --format esm`, then `--minify`), gzip level 9 and brotli quality 11 from node:zlib (Node 24.19.0).
 
 | Entry point | Bundled | Minified | Min + gzip | Min + brotli |
 | --- | ---: | ---: | ---: | ---: |
