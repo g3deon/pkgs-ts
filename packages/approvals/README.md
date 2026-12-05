@@ -1,0 +1,433 @@
+# @g3deon/approvals
+
+What a person approves with a passkey, read and checked in the browser, byte for byte as the server
+reads it. This is the TypeScript twin of the `approvals` package of G3deon's Go
+[`pkgs`](https://github.com/g3deon/pkgs): the strict JSON reader, the RFC 8785 canonical form
+(integers only), the statement a person signs, its challenge, and the checks an approval app makes
+before it asks a passkey to sign.
+
+It has no runtime dependencies and signs nothing: the person's passkey signs, in the app's WebAuthn
+ceremony. It uses only ES2022 and the standard `TextEncoder`, so it runs in browsers and in Node; it is
+tested on Node 24.
+
+## Why the app needs it
+
+The challenge a passkey signs commits to hashes a person cannot read. An issuer that is compromised or
+misled can show "update a contact's name" and hand over a challenge over "delete all contacts". The
+server cannot tell what the person saw; only the app can. So the app must rebuild the challenge from
+the arguments and the evidence it is about to display, with the same reader, the same canonical form and
+the same bytes as the server, and refuse the ceremony when they differ. That is what this package is
+for, and why it must agree with the Go twin to the byte: a difference in how either reads one document
+is a document that is shown one way and signed another.
+
+## Install
+
+```sh
+bun add @g3deon/approvals     # or: npm install @g3deon/approvals
+```
+
+## Quick start
+
+An approval, from Atta's statement to the receipt sent back (Atta's and the app's halves in one file,
+so it runs):
+
+```ts
+// examples/review-approval.ts
+import {
+  argsHash,
+  buildReceipt,
+  evidenceHash,
+  parseReceipt,
+  reviewApproval,
+  type Statement,
+  statementChallenge,
+  statementJson,
+} from "@g3deon/approvals";
+
+/** Throws the error of a refused result: an example has no better answer to a refusal. */
+function must<T>(result: { ok: true; value: T } | { ok: false; error: Error }): T {
+  if (!result.ok) throw result.error;
+  return result.value;
+}
+
+export function main(): string[] {
+  const lines: string[] = [];
+
+  // Atta's side: the action, the evidence behind it and the statement that binds them.
+  const args = `{"patch":{"name":"Ana"},"contactId":"c_42"}`;
+  const evidence = new TextEncoder().encode("the customer's request, as received");
+  const issuedAt = 1764699880;
+  const statement: Statement = {
+    suite: "webauthn-es256",
+    deployment: "mejia-prod",
+    host: "host_01",
+    proposal: "p_123",
+    capability: "crm.contacts.update",
+    argsHash: must(argsHash(args)),
+    evidenceHash: evidenceHash(evidence),
+    jobVersion: "7",
+    nonce: new Uint8Array(16).fill(7), // 16 to 64 random bytes in practice
+    issuedAt,
+    expiresAt: issuedAt + 120,
+  };
+  const sent = {
+    statement: must(statementJson(statement)),
+    challenge: must(statementChallenge(statement)),
+  };
+
+  // The app's side: recompute everything from what is about to be shown, trusting nothing it was told.
+  const review = must(
+    reviewApproval(
+      { statement: sent.statement, args, evidence, challenge: sent.challenge },
+      {
+        now: issuedAt + 10, // in the app: Math.floor(Date.now() / 1000)
+        expect: { host: "host_01", proposal: "p_123", capability: "crm.contacts.update" },
+      },
+    ),
+  );
+  lines.push(`show: ${review.display.args}`);
+  lines.push(`seconds left: ${review.secondsLeft}`);
+
+  // Only now is the passkey asked to sign review.challenge (navigator.credentials.get, as
+  // publicKey.challenge). The ceremony's answer, with its fields as bytes, becomes the receipt.
+  const assertion = {
+    authenticatorData: new Uint8Array(37).fill(1),
+    clientDataJSON: new TextEncoder().encode("{}"),
+    signature: new Uint8Array(70).fill(2),
+  };
+  const receipt = must(buildReceipt({ statement: review.statement, keyId: "k_p1", assertion }));
+  lines.push(`receipt reads back: ${must(parseReceipt(receipt)).keyId}`);
+
+  // A statement over other arguments than the ones shown is refused, not shown.
+  const swapped = reviewApproval(
+    { statement: sent.statement, args: `{"deleteAll":true}`, evidence, challenge: sent.challenge },
+    { now: issuedAt + 10 },
+  );
+  lines.push(swapped.ok ? "swapped: accepted" : `swapped: ${swapped.error.message}`);
+  return lines;
+}
+```
+
+The reader on its own, at `@g3deon/approvals/jcs` (also `jcs` from the package root):
+
+```ts
+// examples/strict-reader.ts
+import { canonicalize, canonicalizeArgs, parse } from "@g3deon/approvals/jcs";
+
+const LIMIT = 1 << 16; // the caller's own bound on the document, in bytes
+
+function reason(doc: string): string {
+  const result = parse(doc, LIMIT);
+  return result.ok ? "accepted" : (result.error.reason ?? result.error.message);
+}
+
+export function main(): string[] {
+  const lines: string[] = [];
+
+  // The canonical form of RFC 8785: members sorted, no whitespace, integers only.
+  const canonical = canonicalize(` {"b": 2, "a": {"y": 1, "x": [true, null]}} `, LIMIT);
+  lines.push(canonical.ok ? canonical.value : canonical.error.message);
+
+  // What JSON.parse would accept and this reader refuses, each with a fixed reason.
+  for (const doc of [
+    `{"amount":1,"amount":2}`,
+    `{"amount":1,"Amount":2}`,
+    `{"amount":1.0}`,
+    `{"amount":9007199254740992}`,
+    `{"text":"\\ud800"}`,
+    `\ufeff{}`,
+  ]) {
+    lines.push(`${doc.replace("\ufeff", "<BOM>")} -> ${reason(doc)}`);
+  }
+
+  // Arguments also refuse null: the executor could not decode them.
+  const args = canonicalizeArgs(`{"note":null}`, LIMIT);
+  lines.push(args.ok ? args.value : args.error.message);
+  return lines;
+}
+```
+
+## What it covers, and what it leaves out
+
+| In this package | Left to the server (the Go `approvals` package) |
+|---|---|
+| The strict JSON reader: bytes in, one tree out, every ambiguity refused | Verifying the assertion: the signature, the RP ID hash, the flags |
+| The RFC 8785 canonical form, integers only | The trusted keys (the signed manifest) and their administration |
+| The statement, its canonical bytes and its challenge | Consumed nonces, signature counters, replay |
+| The hashes of arguments and of evidence, with their domain tags | `jcs.Decode`, the executor's typed decoder |
+| The review: arguments, evidence, statement, lifetime and challenge, recomputed | Issuing statements and storing them |
+| What to display: the canonical documents with invisible characters escaped | |
+| The receipt: build and parse, with the server's limits | |
+| The client-data checks of WebAuthn section 7.2 | |
+
+## API
+
+Every operation that can be refused returns a `Result<T>`: `{ ok: true, value }` or
+`{ ok: false, error }`, where `error` is an `ApprovalsError`. Nothing in this package throws on
+untrusted input.
+
+### Statement and challenge
+
+| | |
+|---|---|
+| `argsHash(args: JsonDocument): Result<Uint8Array>` | SHA-256(`g3deon.approvals.v1.args\0` ‖ canonical arguments). At most 256 KiB, no null anywhere |
+| `evidenceHash(evidence: Uint8Array): Uint8Array` | SHA-256(`g3deon.approvals.v1.evidence\0` ‖ the evidence bytes) |
+| `statementJson(s: Statement): Result<string>` | The statement's canonical JSON |
+| `statementBytes(s: Statement): Result<Uint8Array>` | Its UTF-8 bytes |
+| `statementChallenge(s: Statement): Result<Uint8Array>` | SHA-256(`g3deon.approvals.v1.approval\0` ‖ statement bytes): what the passkey signs |
+| `parseStatement(doc: JsonDocument): Result<Statement>` | A statement document read the way the verifier reads one |
+| `isValidText(text: string): boolean` | The text rule of every identifier: 1 to 128 bytes of ASCII `0x21` to `0x7E` except `"` and `\` |
+| `TAGS`, `LIMITS`, `SUITE_WEBAUTHN_ES256`, `STATEMENT_TYPE` | The constants of the protocol |
+
+A `JsonDocument` is a `Uint8Array` or a `string`. A string must be well-formed Unicode: one with an unpaired
+surrogate is refused as invalid UTF-8, never encoded as U+FFFD.
+
+```ts
+interface Statement {
+  readonly suite: string;        // "webauthn-es256"
+  readonly deployment: string;
+  readonly host: string;
+  readonly proposal: string;
+  readonly capability: string;
+  readonly argsHash: Uint8Array;     // 32 bytes, never all zero
+  readonly evidenceHash: Uint8Array; // 32 bytes, never all zero
+  readonly jobVersion: string;
+  readonly nonce: Uint8Array;        // 16 to 64 bytes
+  readonly issuedAt: number;         // whole Unix seconds, 0 to 2^53-1
+  readonly expiresAt: number;        // whole Unix seconds, after issuedAt
+}
+```
+
+`statementJson` refuses a statement the verifier would refuse, with the Go twin's fault (an issuer bug
+is found where it is made): another suite is `unsupported_suite`; any other broken field is
+`invalid_call` with the argument named as Go names it (`Statement.Host`), a zero hash among them.
+
+### The review
+
+| | |
+|---|---|
+| `reviewApproval(request, options): Result<ApprovalReview>` | Every check the app can make before the ceremony, in one pass over one parse |
+| `resolveLifetimePolicy(policy?): Result<ResolvedLifetimePolicy>` | The defaults and bounds of the lifetime checks |
+| `escapeInvisible(text: string): string` | Escapes every character a person cannot see, as JSON escapes |
+
+`reviewApproval` takes what Atta sent (`statement`, `args`, `evidence`, `challenge`) and the device's
+clock, and returns the first failure of these checks, in the order the Go verifier makes its own:
+
+1. the policy and the clock are valid (`invalid_config`, `invalid_call`);
+2. the arguments are acceptable (`invalid_args`);
+3. the statement parses (`malformed`);
+4. its suite is `webauthn-es256` (`unsupported_suite`);
+5. it matches, field by field: deployment, host, proposal, capability, job version (each only when
+   `options.expect` sets it), arguments hash and evidence hash (always, against the arguments and the
+   evidence about to be displayed), then nonce, issue time and expiry (when set) (`mismatch`, pair
+   `field`);
+6. the time: expiry after issue time, issue time no later than the clock plus the skew
+   (`not_yet_valid`), the clock before the expiry (`expired`), a lifetime within the maximum
+   (`ttl_too_long`);
+7. the challenge recomputed from the statement equals the one received (`mismatch`, `field=challenge`).
+
+`options.expect` is what the app itself knows about the action (the proposal the person opened, the host
+it is for), never taken from the request. The lifetime policy has the Go verifier's bounds: a maximum
+lifetime of 5 minutes by default (10 seconds to 15 minutes), a clock skew of 30 seconds by default (0 to
+2 minutes); 0 or left out takes the default, as in Go.
+
+On success the review gives the parsed `statement`, the recomputed `challenge` (the bytes for
+`publicKey.challenge`), the exact `canonical` texts of the statement and the arguments, the same two
+texts as `display` with invisible characters escaped, and `lifetimeSeconds` and `secondsLeft`.
+
+### Receipt and client data
+
+| | |
+|---|---|
+| `buildReceipt({ statement, keyId, assertion }): Result<string>` | The receipt document, members in RFC 8785 order, read back by `parseReceipt` before it is returned |
+| `parseReceipt(doc: JsonDocument): Result<Receipt>` | A receipt read as Go's `ParseReceipt` reads it |
+| `checkClientData(clientDataJSON, { challenge, origins }): Result<ClientData>` | The client-data steps of WebAuthn section 7.2 |
+| `RECEIPT_LIMITS`, `MAX_CLIENT_DATA_BYTES` | 16 KiB receipt; authenticator data 37 to 1024 bytes, client data 1 to 4096, signature 8 to 72 |
+
+`parseReceipt` requires every member and refuses any other (so `factors`, reserved for a second factor,
+is refused in v1), holds every byte field to its one canonical base64url spelling and its length, and
+refuses a zero hash. `checkClientData` names the first failing check as `assertion` with the pair
+`check`: `clientData`, `type`, `challenge`, `origin`, `topOrigin` or `crossOrigin`.
+
+### Encodings
+
+`encodeBase64Url(bytes)` and `decodeBase64Url(text)`: base64url without padding. The decoder returns
+`undefined` for anything that is not the one canonical text of some bytes: padding, the standard
+alphabet, a line break, a length no byte count produces, stray non-zero trailing bits.
+
+## The strict reader and the integer policy
+
+`jcs.parse(doc, maxBytes)` reads the grammar of RFC 8259 and the I-JSON subset of RFC 7493, and refuses
+what `JSON.parse` quietly reads one way. The size limit is the caller's own and is checked first, in
+UTF-8 bytes, so no work is done on a document over it. A limit that is not a non-negative integer is an
+`invalid_call`, never "no limit". Every refusal is `malformed` with part `json` and one reason of a
+closed list, which never quotes the document:
+
+| Reason | What it refuses |
+|---|---|
+| `Too long` | more bytes than the limit |
+| `Byte order mark` | a leading U+FEFF (a parser may ignore one: two readings) |
+| `Syntax` | broken grammar, an unknown or short escape, an empty document |
+| `Trailing text` | anything but whitespace after the value |
+| `Invalid UTF-8` | an overlong form, an encoded surrogate, a value above U+10FFFF, a stray continuation byte, a truncated sequence (for a string: an unpaired surrogate) |
+| `Lone surrogate` | a `\u` escape of a surrogate that is not half of a valid pair |
+| `Control character` | U+0000 to U+001F unescaped in a string |
+| `Noncharacter` | U+FDD0 to U+FDEF and U+FFFE, U+FFFF of every plane, raw or escaped, in a value or a name |
+| `Duplicate name` | two members of one object with the same name, after unescaping |
+| `Case-colliding name` | two names that differ only under Unicode simple case folding (`amount`, `Amount`; `k` and the Kelvin sign) |
+| `Not an integer` | a fraction, an exponent, `-0`, a leading zero |
+| `Number out of range` | an integer beyond plus or minus (2^53-1) |
+| `Too deep` | more than 32 containers nested |
+
+Numbers are integers within plus or minus (2^53-1): every one is exact in a JavaScript `number`, and
+there is no float to serialize, so no implementation can disagree about one. Names are looked up exactly
+(`jcs.lookup`), never folded.
+
+`jcs.canonicalize(doc, maxBytes)` gives the RFC 8785 text, `jcs.canonicalizeBytes` its UTF-8 bytes,
+`jcs.canonicalizeArgs` the same for a caller's own arguments (refusals are `invalid_args`, and null
+anywhere is refused with the reason `Null`), `jcs.canonical(value)` the form of a tree already read, and
+`jcs.hasNull(value)` and `jcs.lookup(value, name)` work on a tree. A tree is `{ kind: "object", members }`
+with the members in document order as a list: a name such as `__proto__` is a name like any other, and
+nothing it holds can reach a prototype.
+
+Why the canonical text sorts with a plain comparison: JavaScript strings are UTF-16, so `<` on two
+names is already the order of their UTF-16 code units that RFC 8785 section 3.2.3 asks for (Go has to
+compare runes by their UTF-16 units on purpose).
+
+## What is displayed
+
+RFC 8785 keeps strings "as is", so a canonical document may hold characters that are valid, hashed
+exactly as they are, and drawn as something else: a right-to-left override (U+202E) that reverses what
+follows it, a zero-width character, a no-break space that pads a value so the real text hides off
+screen. `review.display` is the canonical text with every control, format (which includes every
+bidirectional control), line or paragraph separator, space other than U+0020, private-use,
+default-ignorable and blank Braille character replaced by the JSON escape of its UTF-16 units, in
+values and in names. The result is still a JSON document and the strict reader reads it as the very
+same value; an escape in it is never ambiguous with a backslash in the text, which the canonical form
+writes as two.
+
+It cannot tell apart characters that look alike (a Cyrillic "a" and a Latin one) and cannot stop a run
+of combining marks from drawing over its neighbours. Show `canonical` bytes as hex where that matters.
+
+## Errors
+
+`ApprovalsError` has `code`, `kind` and the pairs `part`, `reason`, `field`, `check`, `argument` and
+`setting` that apply. Its `message` is exactly what the Go fault's `Error()` prints, for example
+`91903 The approval is for another action field=argsHash`. No error carries a piece of the input.
+
+| Code | Kind | Pairs |
+|---|---|---|
+| 91901 | `malformed` | `part` (`json`, `receipt`, `statement`, `webauthn`), `reason` |
+| 91902 | `unsupported_suite` | |
+| 91903 | `mismatch` | `field` (`deployment`, `host`, `proposal`, `capability`, `jobVersion`, `argsHash`, `evidenceHash`, `nonce`, `issuedAt`, `expiresAt`, and `challenge` in the review) |
+| 91904 | `expired` | |
+| 91905 | `not_yet_valid` | |
+| 91906 | `ttl_too_long` | |
+| 91910 | `assertion` | `check` |
+| 91915 | `invalid_config` | `setting` (`MaxTTL`, `ClockSkew`), `reason` |
+| 91916 | `invalid_call` | `argument` |
+| 91917 | `invalid_args` | `reason` |
+
+The Go fault codes for what only the server can raise (an untrusted key, a replay, a bad counter, a
+manifest) are not defined here.
+
+## Security considerations
+
+- **Where this code comes from decides whether it defends anything.** The check runs in the approval
+  app. If the issuer, or anything deployed with it, serves the page that runs it, the issuer serves the
+  check too. Build and serve the approval ceremony from an origin the issuer does not serve, with no
+  third-party script and a strict Content Security Policy, or ship it in a native app with its own
+  release path (the Go design's residual risk 2 and its boundary).
+- **Never read an approval with `JSON.parse`.** It accepts duplicate names (the last wins), floats,
+  names that collide under case, a byte order mark and lone surrogates (as U+FFFD); the `refused` vectors
+  of the Go twin fail a reader built on it. Display and hash from the one tree this reader returns.
+- **Show the canonical document**, escaped with `escapeInvisible`, never a summary the app built from
+  field names: the summary is the thing a misled issuer controls.
+- **Names are read exactly.** The reader refuses two names that fold together, so a program that looks
+  names up exactly and one that folds read the same member.
+- **The clock is the device's.** An authenticator has no clock, so nothing ties `issuedAt` to when the
+  person signed; the review refuses a statement issued ahead of the device's clock, expired, or with a
+  lifetime beyond the maximum. Pass the device's own `now`, never a value from the request.
+- **SHA-256 is written out here** (`src/sha256.ts`) so the challenge is a synchronous pure function and
+  works where Web Crypto does not. Everything it hashes is public. It is tested against the FIPS 180-4
+  examples and against `node:crypto` at every length around the block boundaries. For evidence of many
+  megabytes, hash with Web Crypto instead: `SHA-256(tag ‖ evidence)` with `TAGS.evidence` gives the same
+  bytes (a test shows it).
+- **An error never carries your data**, so it is safe to log.
+
+## Compatibility with the Go twin
+
+The Go `approvals` package is the source of truth; this one is tested against it and a vector that fails
+here is a bug in one of the two.
+
+- `fixtures/approvals/vectors.json` is the Go package's own committed vector file, copied byte for byte
+  (`fixtures/sources.json` records its commit and sha256, and a test checks it). Every line is
+  reproduced: arguments to canonical form to hash, evidence hashes, statement bytes and challenges, and
+  every document under `refused`, each refused with the reason the Go reader gives.
+- `fixtures/approvals/differential.json` is Go's answer to a large deterministic corpus, generated by
+  `tools/approvals-fixtures` running the real package (`scripts/gen-fixtures.sh`): documents (random,
+  mutated and hand-picked) through `Parse`, `Canonicalize` and `ArgsHash`; broken statements with the
+  fault text; receipts and every kind of damage to one through `ParseReceipt`; client data through the
+  client-data stage of `VerifyAssertion`; and a digest of the case-folding key of every code point from
+  U+0000 to U+10FFFF. The TypeScript answers must be the same.
+- The case-folding table (`src/jcs/fold-table.ts`) is generated from Go's `unicode.SimpleFold` by
+  `tools/foldtable`: JavaScript has no simple-folding function and its Unicode version moves with the
+  engine, so the reference's own table is committed.
+
+The Go package is on the `feat/approvals` branch of `g3deon/pkgs` at the time of writing; the commit the
+fixtures come from is in `fixtures/sources.json`.
+
+Differences, all of idiom: operations return `Result` instead of `(value, error)`; times are whole Unix
+seconds as `number` instead of `time.Time`; hashes and nonces are `Uint8Array`; the text of a document
+may be given as a `string`. The TypeScript side has no `Decode` (it is the executor's typed decoder) and
+has the review, the display and the receipt builder, which the Go package leaves to the app.
+
+## Performance
+
+Measured with `bun run bench` (mitata) on an Intel i7-12700H, Node 24.12, Windows; one run, numbers
+vary a few percent between runs.
+
+| Operation | Time |
+|---|---|
+| `jcs.parse`, 100 B of arguments | 4 µs (`JSON.parse`: 1 µs) |
+| `jcs.parse`, 1.5 KB of members | 60 to 90 µs (`JSON.parse`: 12 µs) |
+| `jcs.parse`, 256 KiB array of objects | 8 ms (`JSON.parse`: 3 ms) |
+| `jcs.canonicalize`, 100 B of arguments | 7 to 10 µs |
+| `argsHash`, 100 B of arguments | 16 to 19 µs |
+| `statementChallenge` | 21 to 23 µs |
+| `reviewApproval`, typical | 60 to 100 µs |
+| `parseReceipt` | 31 to 33 µs |
+| SHA-256 of 64 B: this, `node:crypto`, Web Crypto | 3.8 µs, 4.3 µs, 67 µs |
+| SHA-256 of 1 MiB: this, `node:crypto`, Web Crypto | 11 ms, 0.7 ms, 1.3 ms |
+| `jcs.parse`, an object of 120 names: ASCII, non-ASCII | 65 to 70 µs, 190 µs |
+| `jcs.parse`, an object of 2,000 names: ASCII, non-ASCII | 1.2 ms, 3.8 ms |
+| `jcs.canonical` of a parsed tree, 120 members; 256 KiB array (a plain version: 34 µs; 9.8 ms) | 23 µs; 3.8 ms |
+
+The strict reader is three to six times slower than the native `JSON.parse`, which is the price of one
+reading per document; an approval parses a document once, so it costs microseconds. For small inputs the
+synchronous SHA-256 beats Web Crypto, whose asynchronous call costs more than the hash; for megabytes it
+loses to it by an order of magnitude, and that is when to hash with Web Crypto. Cutting the reader's
+duplicate-name check removes about a third of its time on a document of many members (measured), and
+that check is the one that makes the reading unambiguous, so it stays. A name with a non-ASCII character
+costs about three times an ASCII one, because its folding key goes through the table.
+
+The canonical writer is benchmarked against a plain one (an array of parts, a sort of every object, the
+engine's serializer for strings) on the same tree: it is 1.4 times faster on members and 2.6 times on a
+large array. The benchmark found that its own loop for strings lost to `JSON.stringify` from about 25
+characters (2 times at 64, 7 times at 4,096), so `jcs.quote` uses the engine's serializer above 24
+characters, where it writes the same bytes for every string the reader returns, and keeps its loop for
+the short names that are most of a document. The tests check the two paths against each other on every
+code point, and that the work grows linearly with the document (they fail on a quadratic name check).
+
+## Development
+
+```sh
+bun install
+bun run lint && bun run typecheck && bun run test && bun run build
+bun run bench
+```
+
+`tests/` holds the vectors, the differential tests, unit tests and the security cases (prototype
+pollution, every kind of invalid UTF-8, lone surrogates, limits at their edges, forged values, the
+display of invisible characters); `examples/` holds the examples above, which are compiled and run by
+the tests, and the README's code is checked against them.

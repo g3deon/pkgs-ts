@@ -1,0 +1,35 @@
+{
+  "name": "@g3deon/permissions",
+  "version": "0.1.0",
+  "description": "Permission checks for the front end that agree with the server: the grammar, catalogs, grant sets from strict JSON with scopes and denials, and a pure allows that denies by default, byte for byte those of g3deon/pkgs permissions.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/g3deon/pkgs-ts.git",
+    "directory": "packages/permissions"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "bench": "tsc -p tsconfig.build.json && tsc -p bench/tsconfig.json && node bench/run.ts"
+  }
+}

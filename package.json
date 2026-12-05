@@ -1,0 +1,26 @@
+{
+  "name": "pkgs-ts",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "bun run --filter './packages/*' typecheck",
+    "test": "bun run --filter './packages/*' test",
+    "build": "bun run --filter './packages/*' build",
+    "bench": "bun run --filter './packages/*' bench",
+    "check": "bun run lint && bun run typecheck && bun run test && bun run build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "~2.6.9",
+    "@types/node": "~26.6.11",
+    "@vitest/coverage-v8": "~5.1.0",
+    "mitata": "~1.0.34",
+    "typescript": "~7.0.2",
+    "vitest": "~5.1.0"
+  }
+}
