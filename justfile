@@ -23,7 +23,7 @@ fuzz runs="200000":
     FUZZ_RUNS={{runs}} bun run fuzz
 
 # The live Go↔TS differential fuzzer: n inputs per package against tools/fuzz-oracle, built with the
-# pinned GOTOOLCHAIN (go1.26.4) over sibling checkouts of the Go twins (see tools/fuzz-oracle/go.mod).
+# pinned GOTOOLCHAIN (go1.27.4) over sibling checkouts of the Go twins (see tools/fuzz-oracle/go.mod).
 # Mismatches are saved to packages/*/tests/fuzz/regressions/, which the normal tests replay.
 fuzz-diff n="10000" which="all":
     if [ "{{which}}" = all ] || [ "{{which}}" = approvals ]; then bun packages/approvals/tests/fuzz/diff.ts {{n}}; fi

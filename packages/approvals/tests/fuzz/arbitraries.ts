@@ -315,8 +315,8 @@ export const NAME_POOL: readonly string[] = [
   "‮",
   "​",
   " ",
-  // Case pairs Unicode added after 15.0 (Go 1.26's tables, and the fold table's): they fold together
-  // only under a newer Unicode, so they tell a drift between the table and the Go toolchain.
+  // Case pairs Unicode added after 15.0 (finding F1: Go 1.26's tables, the fold table's until it was
+  // regenerated with Go 1.27): they tell a drift between the table and the Go toolchain.
   "Ᲊ", // Cyrillic capital TJE (16.0) and its small letter
   "ᲊ",
   "Ɤ", // Latin capital ramshorn (16.0), small U+0264

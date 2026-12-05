@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const DIR = fileURLToPath(new URL(".", import.meta.url));
 /** The toolchain the fold table and the static fixtures were made with (fixtures/sources.json). */
 const { FUZZ_GOTOOLCHAIN } = process.env;
-export const GOTOOLCHAIN = FUZZ_GOTOOLCHAIN ?? "go1.26.4";
+export const GOTOOLCHAIN = FUZZ_GOTOOLCHAIN ?? "go1.27.4";
 
 export type OracleAnswer = Record<string, unknown> & { readonly panic?: string };
 

@@ -37,7 +37,9 @@ build() {
   cat >"$work/go.mod" <<MOD
 module $tool
 
-go 1.26.0
+go 1.27.0
+
+toolchain go1.27.4
 
 require (
 	go.g3deon.com/pkgs/$pkg v0.0.0

@@ -18,15 +18,15 @@
       "generator": "tools/approvals-fixtures",
       "ref": "feat/approvals",
       "commit": "2a57ce5a3410f9dd0911c71fb694738e3511b121",
-      "go": "go1.26.4",
-      "sha256": "e1bdc77fc23911419ee2ab82d3ab9115d115a7f1dacc70e01424fb8447a9012b"
+      "go": "go1.27.4",
+      "sha256": "427def8f56fbf800d6d0e56b98eff644d6ff88c33db24853257d1cae1e2c5e8c"
     },
     "permissions/differential.json": {
       "generator": "tools/permissions-fixtures",
       "ref": "main",
       "commit": "c8729cce1fae61b18b49af0dd6eb935c49249968",
-      "go": "go1.26.4",
-      "sha256": "f6994bb4ad36488e323bd11cf14361b97b664b00cb51de78495ddaa0b595baf5"
+      "go": "go1.27.4",
+      "sha256": "38febd1fa439aec63a7f06874f4ad320e7b774e098d84689293d7c56d2366d28"
     }
   }
 }

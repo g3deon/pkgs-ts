@@ -96,7 +96,7 @@ reports it as an unexpected pass, and it should be flipped to `it(...)`.
 | P5 | Info. Through P2, the private constructors are reachable while the brand gate is open (`brand.ts:6-19`) | none on this branch (fixed with P2) |
 | P6 | Info. Merging is quadratic but bounded by the caps: 52 ms for a 1 MiB document, 346 ms for `newSet` of 1,024 denials of 1,024 IDs (`set.ts:321-340`) | `docs/bench/results.md` (parseSet 1 MiB) |
 | P7 | Info. `in` checks in both packages read inherited properties: with `Object.prototype.reason` polluted, caller text reaches the error; it still fails closed | none on this branch |
-| F1 | `src/jcs/fold-table.ts` is Unicode 15.0 (Go 1.26). A Go twin built with Go ≥ 1.27 folds with Unicode 17.0 and refuses documents TS accepts (`{"Ᲊ":1,"ᲊ":2}`) | `approvals/tests/fuzz/regressions.fuzz.test.ts` › jcs-unicode17-fold.json agrees with Go (known: F1 …), replaying `approvals/tests/fuzz/regressions/jcs-unicode17-fold.json` |
+| F1 | Fixed 2026-12-05 (founder: the latest Go). `src/jcs/fold-table.ts` was Unicode 15.0 (Go 1.26); a Go twin built with Go 1.27 refused documents TS accepted (`{"Ᲊ":1,"ᲊ":2}`). Regenerated with go1.27.4 (Unicode 17.0.0, 1,512 entries); live differential against go1.27.4: 300,000 approvals and 200,000 permissions inputs, 0 mismatches | `approvals/tests/fuzz/regressions.fuzz.test.ts` › jcs-unicode17-fold.json agrees with Go (now `it`) |
 
 New findings from this round (B*): none. The blind tests, the properties and the differential found
 no defect beyond the list above. The fuzz report does add new reproductions of A4 (a number, a
@@ -104,11 +104,11 @@ duck-typed object, a 32-character string as `argsHash`, out-of-range nonce bytes
 
 ## Open for the founder
 
-1. **F1, which Unicode the fold table follows.** Either pin the fold table to Go 1.26 (Unicode 15.0)
-   and keep the Go twin on a Go 1.26 toolchain, or regenerate `fold-table.ts` for Go 1.27 (Unicode
-   17.0) and require both repositories to build with the same Go. Today the fold-digest test compares
-   against a digest made by Go 1.26, so it cannot notice a drift. A third option is a frozen table on
-   the Go side too, so neither twin depends on its toolchain.
+1. **F1, which Unicode the fold table follows.** Decided by the founder on 2026-12-05: the latest Go,
+   go1.27.4 (Unicode 17.0.0), for both repositories. `fold-table.ts` and both differential fixtures were
+   regenerated with it, every generator and the oracle pin `toolchain go1.27.4`, and the F1 regression
+   now runs as a plain test. A later Go that changes Unicode needs the same regeneration in the same
+   change that moves the Go twin.
 2. **Where the failing-known tests live.** This branch keeps every known finding as `it.fails`, so
    `bun run check` is green and each fix announces itself. Decide whether these tests should go onto
    the PR branch in this form, or wait as plain `it(...)` tests that land with each fix.

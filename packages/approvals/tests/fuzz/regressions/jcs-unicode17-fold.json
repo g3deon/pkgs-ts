@@ -1,7 +1,7 @@
 {
   "found": "2026-12-04",
-  "known": "F1 (fold table is Unicode 15.0; a Go twin built with Go >= 1.27 folds with Unicode 17.0)",
-  "note": "Answered by the oracle built with GOTOOLCHAIN=go1.27.4 (unicode 17.0.0). With the pinned go1.26.4 Go accepts this document exactly as TypeScript does. Names U+1C89 and U+1C8A are a case pair added in Unicode 16.0.",
+  "known": null,
+  "note": "Found while the fold table was Unicode 15.0 (Go 1.26): the oracle built with go1.27.4 (Unicode 17.0.0) refused this document and TypeScript accepted it (F1). Fixed 2026-12-05 by regenerating the table with go1.27.4, the Go version both repositories use. Names U+1C89 and U+1C8A are a case pair added in Unicode 16.0.",
   "fields": ["ok", "msg", "canon", "argsOk", "argsMsg", "argsHash", "hashMsg"],
   "input": {
     "op": "jcs",

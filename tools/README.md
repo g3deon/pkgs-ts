@@ -10,7 +10,7 @@ quality gates.
 | `permissions-fixtures` | `fixtures/permissions/differential.json`: the answers of the real Go `permissions` package | `scripts/gen-fixtures.sh permissions` |
 | `foldtable` | `packages/approvals/src/jcs/fold-table.ts`: the simple-case-folding table | `cd tools/foldtable && go run . > ../../packages/approvals/src/jcs/fold-table.ts`, then `biome check --write` on the file |
 
-`foldtable` takes the table from Go's `unicode.SimpleFold` (Unicode 15.0.0 in Go 1.26) because the strict
+`foldtable` takes the table from Go's `unicode.SimpleFold` (Unicode 17.0.0 in Go 1.27) because the strict
 reader must refuse the same pairs of member names as the Go reader, and JavaScript has no
 simple-folding function. A test compares a digest over the folding key of every code point with the one
 Go computed, so a stale table fails.

@@ -20,7 +20,7 @@
 //	                               Denied, and Catalog.CheckSet / Admit for each catalog
 //	catalog  doc                   permissions.ParseCatalog
 //
-// Build it with `just fuzz-diff`, which pins the toolchain (GOTOOLCHAIN=go1.26.4, the version the
+// Build it with `just fuzz-diff`, which pins the toolchain (GOTOOLCHAIN=go1.27.4, the version the
 // fold table and the static fixtures were made with).
 package main
 
