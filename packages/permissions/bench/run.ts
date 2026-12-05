@@ -1,16 +1,19 @@
 // Benchmarks of the paths a UI takes, run on the built package (`bun run bench` builds it first), in
 // plain Node: a test runner's module wrapper adds cost to every call and would not measure the library.
-import { bench, do_not_optimize, group, run } from "mitata";
+import { bench, do_not_optimize, group } from "mitata";
 import {
   allows,
   denies,
+  limits,
   mustRequire,
   newCatalog,
   newRequirement,
   parseCatalog,
+  parsePermission,
   parseSet,
 } from "../dist/index.js";
 import { intern } from "../dist/intern.js";
+import { runAndReport } from "./report.ts";
 
 function must<T>(result: { ok: true; value: T } | { ok: false; error: Error }): T {
   if (!result.ok) throw result.error;
@@ -150,4 +153,150 @@ group("reading and writing documents", () => {
   });
 }
 
-await run();
+// ---------------------------------------------------------------------------------------------------
+// The permission text, the set document at three sizes against JSON.parse, the hot path at the caps,
+// and a catalog admitting a set.
+
+const segment31 = (c: string): string => `${c}${"x".repeat(30)}`;
+const permissionTexts = {
+  "short (atta:jobs.retry)": "atta:jobs.retry",
+  "scoped (atta:agents.edit.selected)": "atta:agents.edit.selected",
+  [`longest valid (${limits.maxPermissionBytes} B)`]: `${segment31("s")}:${segment31("d")}.${segment31("a")}.${segment31("c")}`,
+  "refused (upper case)": "atta:Agents.edit",
+};
+for (const [label, text] of Object.entries(permissionTexts)) {
+  if (parsePermission(text).ok === label.startsWith("refused")) {
+    throw new Error(`setup: parsePermission(${label})`);
+  }
+}
+
+group("parsePermission, by kind of text", () => {
+  for (const [label, text] of Object.entries(permissionTexts)) {
+    bench(`parsePermission, ${label}`, () => do_not_optimize(parsePermission(text)));
+  }
+});
+
+// A set document filled to a size with what an issuer writes: plain grants, own grants, lists of 16
+// resources and a denial every so often.
+function setDocumentOfSize(bytes: number): string {
+  const entries: string[] = [];
+  let size = 2;
+  for (let i = 0; entries.length < limits.maxGrants; i++) {
+    const resources = Array.from({ length: 16 }, (_, j) => `"r${i}_${j}"`).join(",");
+    const entry =
+      i % 4 === 0
+        ? `"atta:feature${i}.use"`
+        : i % 4 === 1
+          ? `{"permission":"atta:things${i}.edit.own"}`
+          : i % 4 === 2
+            ? `{"permission":"atta:things${i}.edit.selected","resources":[${resources}]}`
+            : `{"permission":"atta:things${i - 1}.edit.selected","resources":["r${i - 1}_3"],"deny":true}`;
+    if (size + entry.length + 1 > bytes) break;
+    entries.push(entry);
+    size += entry.length + 1;
+  }
+  return `[${entries.join(",")}]`;
+}
+const doc64 = setDocumentOfSize(64 << 10);
+// parseSet of the typical and the largest document is measured under "reading and writing
+// documents" (the README quotes those names); here are the 64 KiB one and the JSON.parse baselines.
+const setDocs = [
+  { label: `typical, ${typical.length} B`, doc: typical, measured: true },
+  { label: `64 KiB (${JSON.parse(doc64).length} entries)`, doc: doc64, measured: false },
+  {
+    label: `1 MiB, the cap (${JSON.parse(largest).length} full grants)`,
+    doc: largest,
+    measured: true,
+  },
+];
+for (const s of setDocs) must(parseSet(s.doc));
+
+group(
+  "parseSet by size, against JSON.parse (which checks nothing of the grammar or the caps)",
+  () => {
+    for (const s of setDocs) {
+      if (!s.measured) bench(`parseSet, ${s.label}`, () => do_not_optimize(parseSet(s.doc)));
+      bench(`JSON.parse (baseline), ${s.label}`, () => do_not_optimize(JSON.parse(s.doc)));
+    }
+  },
+);
+
+// The hot path at the caps: a list of 1,024 resources, the last one asked for.
+const largestSet = must(parseSet(largest));
+const bigList = mustRequire("atta:d.p3.selected");
+const bigHit = must(bigList.on("1023"));
+const bigMiss = must(bigList.on("1024"));
+const bigCoverage = largestSet.coverage("atta:d.p3.selected");
+if (!allows(largestSet, bigHit) || allows(largestSet, bigMiss)) throw new Error("setup: big list");
+
+group("allows and coverage at the caps (1 MiB set, lists of 1,024 resources)", () => {
+  bench("allows, 1,024-resource list holds it", () => do_not_optimize(allows(largestSet, bigHit)));
+  bench("allows, 1,024-resource list does not hold it", () =>
+    do_not_optimize(allows(largestSet, bigMiss)),
+  );
+  bench("set.coverage on the 1 MiB set", () =>
+    do_not_optimize(largestSet.coverage("atta:d.p3.selected")),
+  );
+  bench("coverage.covers, 1,024-resource list", () =>
+    do_not_optimize(bigCoverage.covers("1023", false)),
+  );
+});
+
+// A catalog admitting a set: the typical set against the 24 features plus the agents and teams
+// permissions, and the 1 MiB set against a catalog that declares every other one of its permissions.
+const typicalCatalog = must(
+  newCatalog("atta", [
+    ...definitions,
+    { name: "agents.edit", description: "Edit agents", scopes: ["own", "selected"] },
+    { name: "agents.read", description: "Read agents", scopes: ["selected"] },
+    { name: "teams.edit", description: "Edit teams", scopes: ["all"] },
+  ]),
+);
+const largestCount = (JSON.parse(largest) as unknown[]).length;
+const halfCatalog = must(
+  newCatalog(
+    "atta",
+    Array.from({ length: Math.ceil(largestCount / 2) }, (_, i) => ({
+      name: `d.p${2 * i}`,
+      description: "x",
+      scopes: ["selected"],
+    })),
+  ),
+);
+const fullCatalogDocument = JSON.stringify({
+  service: "atta",
+  permissions: Array.from({ length: limits.maxCatalogPermissions }, (_, i) => ({
+    name: `domain${i}.action`,
+    description: `What the permission number ${i} lets its holder do, in a sentence of moderate length.`,
+    scopes: ["own", "selected", "all"],
+  })),
+});
+{
+  const t = must(typicalCatalog.admit(withDenials));
+  const h = must(halfCatalog.admit(largestSet));
+  if (t.refused.length !== 0 || h.refused.length === 0 || h.admitted.size === 0) {
+    throw new Error("setup: admit");
+  }
+  must(parseCatalog(fullCatalogDocument));
+}
+
+group("catalogs: admit a set, read the largest catalog", () => {
+  bench("catalog.admit, typical set (28 entries, all admitted)", () =>
+    do_not_optimize(typicalCatalog.admit(withDenials)),
+  );
+  bench(`catalog.admit, 1 MiB set (${largestCount} grants, half refused)`, () =>
+    do_not_optimize(halfCatalog.admit(largestSet)),
+  );
+  bench("catalog.checkSet, typical set", () =>
+    do_not_optimize(typicalCatalog.checkSet(withDenials)),
+  );
+  bench(
+    `parseCatalog, ${limits.maxCatalogPermissions} permissions (${(fullCatalogDocument.length / 1024).toFixed(0)} KiB)`,
+    () => do_not_optimize(parseCatalog(fullCatalogDocument)),
+  );
+  bench(`JSON.parse (baseline), the same ${limits.maxCatalogPermissions}-permission catalog`, () =>
+    do_not_optimize(JSON.parse(fullCatalogDocument)),
+  );
+});
+
+await runAndReport("permissions");

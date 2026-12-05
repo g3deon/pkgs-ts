@@ -14,6 +14,8 @@
     "fuzz": "bun run --filter './packages/*' fuzz",
     "build": "bun run --filter './packages/*' build",
     "bench": "bun run --filter './packages/*' bench",
+    "bench:save": "bash scripts/bench-save.sh",
+    "bench:size": "node scripts/bench-size.mjs",
     "check": "bun run lint && bun run typecheck && bun run test && bun run build"
   },
   "devDependencies": {

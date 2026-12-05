@@ -1,17 +1,30 @@
 import { createHash, webcrypto } from "node:crypto";
-import { bench, group, run } from "mitata";
+import { bench, do_not_optimize, group } from "mitata";
 import {
   argsHash,
+  escapeInvisible,
   evidenceHash,
+  LIMITS,
   parseReceipt,
+  parseStatement,
   reviewApproval,
   type Statement,
+  statementBytes,
   statementChallenge,
   statementJson,
+  TAGS,
 } from "../dist/index.js";
 import { foldName } from "../dist/jcs/fold.js";
-import { canonical, canonicalize, parse, quote, type Value } from "../dist/jcs/index.js";
+import {
+  canonical,
+  canonicalize,
+  canonicalizeArgs,
+  parse,
+  quote,
+  type Value,
+} from "../dist/jcs/index.js";
 import { sha256 } from "../dist/sha256.js";
+import { runAndReport } from "./report.ts";
 
 const enc = new TextEncoder();
 
@@ -277,4 +290,184 @@ group("statements, receipts and the review", () => {
   });
 });
 
-await run();
+// ---------------------------------------------------------------------------------------------------
+// By size of the arguments: a statement-sized document, 4 KiB, 64 KiB and 256 KiB (the cap). The
+// shape is an import of contact records, members written out of canonical order so the writer sorts.
+
+const ARGS_CAP = LIMITS.maxArgsBytes;
+
+function argsOfSize(bytes: number): string {
+  const head = `{"source":"crm-import","dryRun":false,"records":[`;
+  const tail = "]}";
+  const items: string[] = [];
+  let size = head.length + tail.length;
+  for (let i = 0; ; i++) {
+    const item = `{"id":"c_${i}","name":"Contact ${i}","email":"contact${i}@example.org","tags":["lead","q${i % 4}"],"score":${(i * 7919) % 100000}}`;
+    const extra = item.length + (items.length === 0 ? 0 : 1);
+    if (size + extra > bytes) break;
+    items.push(item);
+    size += extra;
+  }
+  return `${head}${items.join(",")}${tail}`;
+}
+
+// Each document is filled to within one record of its target size; the statement-sized one says its
+// exact size.
+const sized = [
+  { label: "statement-size", doc: argsOfSize(400) },
+  { label: "4 KiB", doc: argsOfSize(4 << 10) },
+  { label: "64 KiB", doc: argsOfSize(64 << 10) },
+  { label: "256 KiB (cap)", doc: argsOfSize(ARGS_CAP) },
+].map(({ label, doc }) => {
+  const bytes = enc.encode(doc);
+  if (bytes.length > ARGS_CAP) throw new Error("setup: arguments over the cap");
+  const canonicalText = must(canonicalizeArgs(doc, ARGS_CAP));
+  return {
+    label: label === "statement-size" ? `${label}, ${bytes.length} B` : label,
+    doc,
+    bytes,
+    canonicalText,
+    canonicalBytes: enc.encode(canonicalText),
+  };
+});
+
+group("arguments by size: strict parse, canonical form, JSON.parse", () => {
+  for (const s of sized) {
+    bench(`args parse (string), ${s.label}`, () => do_not_optimize(parse(s.doc, ARGS_CAP)));
+    bench(`args parse (bytes), ${s.label}`, () => do_not_optimize(parse(s.bytes, ARGS_CAP)));
+    bench(`args canonicalizeArgs, ${s.label}`, () =>
+      do_not_optimize(canonicalizeArgs(s.doc, ARGS_CAP)),
+    );
+    bench(`args JSON.parse (baseline), ${s.label}`, () => do_not_optimize(JSON.parse(s.doc)));
+  }
+});
+
+// argsHash is canonical form plus SHA-256 over the tag and the canonical bytes. Swapping the in-repo
+// SHA-256 for Web Crypto or node:crypto is measured here and nowhere else: the package must stay free
+// of node: imports and synchronous, which Web Crypto is not.
+const tagArgs = enc.encode(TAGS.args);
+const concat = (a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> => {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+};
+const subtle = globalThis.crypto.subtle;
+const hex = (b: Uint8Array | ArrayBuffer): string => Buffer.from(b as Uint8Array).toString("hex");
+
+for (const s of sized) {
+  const ours = hex(must(argsHash(s.doc)));
+  const node = createHash("sha256").update(tagArgs).update(s.canonicalBytes).digest("hex");
+  const web = hex(await subtle.digest("SHA-256", concat(tagArgs, s.canonicalBytes)));
+  if (ours !== node || ours !== web) {
+    throw new Error(`argsHash disagrees with node:crypto or Web Crypto: ${s.label}`);
+  }
+}
+
+group("argsHash end to end, by SHA-256 implementation (canonical form included)", () => {
+  for (const s of sized) {
+    bench(`argsHash (in-repo sha256), ${s.label}`, () => do_not_optimize(argsHash(s.doc)));
+    bench(`argsHash via node:crypto, ${s.label}`, () => {
+      const c = must(canonicalizeArgs(s.doc, ARGS_CAP));
+      return do_not_optimize(createHash("sha256").update(tagArgs).update(c).digest());
+    });
+    bench(`argsHash via Web Crypto, ${s.label}`, async () => {
+      const c = must(canonicalizeArgs(s.doc, ARGS_CAP));
+      do_not_optimize(await subtle.digest("SHA-256", concat(tagArgs, enc.encode(c))));
+    });
+  }
+});
+
+group("SHA-256 of the tagged canonical bytes alone, by implementation", () => {
+  for (const s of sized) {
+    bench(`digest in-repo sha256, ${s.label}`, () =>
+      do_not_optimize(sha256(tagArgs, s.canonicalBytes)),
+    );
+    bench(`digest node:crypto, ${s.label}`, () =>
+      do_not_optimize(createHash("sha256").update(tagArgs).update(s.canonicalBytes).digest()),
+    );
+    bench(`digest Web Crypto, ${s.label}`, async () => {
+      do_not_optimize(await subtle.digest("SHA-256", concat(tagArgs, s.canonicalBytes)));
+    });
+  }
+});
+
+const statementText = must(statementJson(statement));
+group("the statement: its bytes, its challenge, reading it back", () => {
+  bench(`statementBytes (${enc.encode(statementText).length} B)`, () =>
+    do_not_optimize(statementBytes(statement)),
+  );
+  bench("statementChallenge (bytes + tagged SHA-256)", () =>
+    do_not_optimize(statementChallenge(statement)),
+  );
+  bench("parseStatement", () => do_not_optimize(parseStatement(statementText)));
+});
+
+// What the person is shown. An ASCII document is the common case and the regex's fast path; a
+// document full of zero-width, bidirectional and no-break characters is the worst one (every
+// character escaped as six).
+function invisibleHeavy(bytes: number): string {
+  const unit = "a​b‮c d﻿e⁦f­";
+  let text = "";
+  while (enc.encode(text).length + enc.encode(unit).length + 12 <= bytes) text += unit;
+  return `{"note":"${text}"}`;
+}
+function nonAsciiVisible(bytes: number): string {
+  const unit = "café ñandú € 中文 \u{1F600} ";
+  let text = "";
+  while (enc.encode(text).length + enc.encode(unit).length + 12 <= bytes) text += unit;
+  return `{"note":"${text}"}`;
+}
+const displayDocs = [
+  { label: "ASCII-heavy, 4 KiB", text: must(canonicalize(argsOfSize(4 << 10), ARGS_CAP)) },
+  { label: "ASCII-heavy, 64 KiB", text: must(canonicalize(argsOfSize(64 << 10), ARGS_CAP)) },
+  { label: "ASCII-heavy, 256 KiB", text: must(canonicalize(argsOfSize(ARGS_CAP), ARGS_CAP)) },
+  {
+    label: "visible non-ASCII, 64 KiB",
+    text: must(canonicalize(nonAsciiVisible(64 << 10), ARGS_CAP)),
+  },
+  { label: "invisible-heavy, 4 KiB", text: must(canonicalize(invisibleHeavy(4 << 10), ARGS_CAP)) },
+  {
+    label: "invisible-heavy, 64 KiB",
+    text: must(canonicalize(invisibleHeavy(64 << 10), ARGS_CAP)),
+  },
+];
+for (const d of displayDocs) {
+  // The display must read back as the very same value, or the benchmark measures a broken escape.
+  if (must(canonicalize(escapeInvisible(d.text), ARGS_CAP)) !== d.text) {
+    throw new Error(`escapeInvisible changed the value: ${d.label}`);
+  }
+}
+
+group("display: escapeInvisible over canonical documents", () => {
+  for (const d of displayDocs) {
+    bench(`escapeInvisible, ${d.label}`, () => do_not_optimize(escapeInvisible(d.text)));
+  }
+});
+
+const evidence1K = new Uint8Array(1024).fill(0x5a);
+const reviews = sized.map((s) => {
+  const st: Statement = {
+    ...statement,
+    argsHash: must(argsHash(s.doc)),
+    evidenceHash: evidenceHash(evidence1K),
+  };
+  const request = {
+    statement: must(statementJson(st)),
+    args: s.doc,
+    evidence: evidence1K,
+    challenge: must(statementChallenge(st)),
+  };
+  must(reviewApproval(request, { now: 1764699890 }));
+  return { label: s.label, request };
+});
+
+group("reviewApproval end to end (1 KiB evidence), by size of the arguments", () => {
+  for (const r of reviews) {
+    bench(`reviewApproval, args ${r.label}`, () =>
+      do_not_optimize(reviewApproval(r.request, { now: 1764699890 })),
+    );
+  }
+});
+
+await runAndReport("approvals");

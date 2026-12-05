@@ -28,3 +28,11 @@ fuzz runs="200000":
 fuzz-diff n="10000" which="all":
     if [ "{{which}}" = all ] || [ "{{which}}" = approvals ]; then bun packages/approvals/tests/fuzz/diff.ts {{n}}; fi
     if [ "{{which}}" = all ] || [ "{{which}}" = permissions ]; then bun packages/permissions/tests/fuzz/diff.ts {{n}}; fi
+
+# Run every benchmark 5 times (or N) under Node and Bun and save results in docs/bench/.
+bench-save runs="5":
+    bash scripts/bench-save.sh {{runs}}
+
+# Bundle size of every published entry point, and the no-dependency / no-node: checks.
+bench-size:
+    node scripts/bench-size.mjs
