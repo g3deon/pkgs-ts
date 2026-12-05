@@ -1,0 +1,17 @@
+{
+  "found": "2026-12-04",
+  "known": "F1 (fold table is Unicode 15.0; a Go twin built with Go >= 1.27 folds with Unicode 17.0)",
+  "note": "Answered by the oracle built with GOTOOLCHAIN=go1.27.4 (unicode 17.0.0). With the pinned go1.26.4 Go accepts this document exactly as TypeScript does. Names U+1C89 and U+1C8A are a case pair added in Unicode 16.0.",
+  "fields": ["ok", "msg", "canon", "argsOk", "argsMsg", "argsHash", "hashMsg"],
+  "input": {
+    "op": "jcs",
+    "doc": "7b22e1b289223a312c22e1b28a223a327d",
+    "max": 65536
+  },
+  "go": {
+    "ok": false,
+    "msg": "91901 The approval receipt is malformed part=json reason=Case-colliding name",
+    "argsMsg": "91917 The action's arguments are not acceptable JSON reason=Case-colliding name",
+    "hashMsg": "91917 The action's arguments are not acceptable JSON reason=Case-colliding name"
+  }
+}

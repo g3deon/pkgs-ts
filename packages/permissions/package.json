@@ -29,6 +29,7 @@
     "lint": "biome check .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "fuzz": "vitest run tests/fuzz",
     "build": "tsc -p tsconfig.build.json",
     "bench": "tsc -p tsconfig.build.json && tsc -p bench/tsconfig.json && node bench/run.ts"
   }

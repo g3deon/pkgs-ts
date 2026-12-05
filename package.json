@@ -11,6 +11,7 @@
     "format": "biome check --write .",
     "typecheck": "bun run --filter './packages/*' typecheck",
     "test": "bun run --filter './packages/*' test",
+    "fuzz": "bun run --filter './packages/*' fuzz",
     "build": "bun run --filter './packages/*' build",
     "bench": "bun run --filter './packages/*' bench",
     "check": "bun run lint && bun run typecheck && bun run test && bun run build"
@@ -19,6 +20,7 @@
     "@biomejs/biome": "~2.6.9",
     "@types/node": "~26.6.11",
     "@vitest/coverage-v8": "~5.1.0",
+    "fast-check": "~4.11.0",
     "mitata": "~1.0.34",
     "typescript": "~7.0.2",
     "vitest": "~5.1.0"

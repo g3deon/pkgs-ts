@@ -17,3 +17,14 @@ bench:
 # Regenerate the differential fixtures from checkouts of g3deon/pkgs (see fixtures/README.md).
 fixtures which="all":
     bash scripts/gen-fixtures.sh {{which}}
+
+# The fast-check property suites at scale: FUZZ_RUNS runs per property (`bun run check` makes ~1,000).
+fuzz runs="200000":
+    FUZZ_RUNS={{runs}} bun run fuzz
+
+# The live Go↔TS differential fuzzer: n inputs per package against tools/fuzz-oracle, built with the
+# pinned GOTOOLCHAIN (go1.26.4) over sibling checkouts of the Go twins (see tools/fuzz-oracle/go.mod).
+# Mismatches are saved to packages/*/tests/fuzz/regressions/, which the normal tests replay.
+fuzz-diff n="10000" which="all":
+    if [ "{{which}}" = all ] || [ "{{which}}" = approvals ]; then bun packages/approvals/tests/fuzz/diff.ts {{n}}; fi
+    if [ "{{which}}" = all ] || [ "{{which}}" = permissions ]; then bun packages/permissions/tests/fuzz/diff.ts {{n}}; fi
