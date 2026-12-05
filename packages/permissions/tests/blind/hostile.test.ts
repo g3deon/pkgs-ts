@@ -86,8 +86,7 @@ describe("prototype names", () => {
 });
 
 describe("arrays and objects whose reads change", () => {
-  // known: P2 — flip to it() when fixed (resources are validated on one read, stored from a second)
-  it.fails("blind: an element that reads valid then invalid never ends up in a grant", () => {
+  it("blind: an element that reads valid then invalid never ends up in a grant", () => {
     for (const order of [
       ["1", "bad id!"],
       ["bad id!", "1"],

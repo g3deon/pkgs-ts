@@ -179,6 +179,9 @@ export class Denied {
    * nothing.
    */
   covers(resource: string): boolean {
+    // Fails closed: a resource that is not a string (a number `7` for the ID "7") cannot be looked up
+    // and is not shown as "not denied". It allocates nothing.
+    if (typeof resource !== "string") return true;
     return denialCovers(this.#d, resource);
   }
 

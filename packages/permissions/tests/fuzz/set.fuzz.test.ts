@@ -177,8 +177,7 @@ describe("sets under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: P2 (resources validated on one read, stored from a second) — flip to it() when fixed
-  it.fails(
+  it(
     "a grant stores the resources it validated, even from a list that changes between reads (P2)",
     () => {
       fc.assert(

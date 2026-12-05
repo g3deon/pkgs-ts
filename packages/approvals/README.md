@@ -75,13 +75,22 @@ export function main(): string[] {
     challenge: must(statementChallenge(statement)),
   };
 
-  // The app's side: recompute everything from what is about to be shown, trusting nothing it was told.
+  // The app's side: what it knows about the action, from its own records and never from the request.
+  const expect = {
+    deployment: "mejia-prod",
+    host: "host_01",
+    proposal: "p_123",
+    capability: "crm.contacts.update",
+    jobVersion: "7",
+  };
+
+  // Recompute everything from what is about to be shown, trusting nothing it was told.
   const review = must(
     reviewApproval(
       { statement: sent.statement, args, evidence, challenge: sent.challenge },
       {
         now: issuedAt + 10, // in the app: Math.floor(Date.now() / 1000)
-        expect: { host: "host_01", proposal: "p_123", capability: "crm.contacts.update" },
+        expect,
       },
     ),
   );
@@ -101,7 +110,7 @@ export function main(): string[] {
   // A statement over other arguments than the ones shown is refused, not shown.
   const swapped = reviewApproval(
     { statement: sent.statement, args: `{"deleteAll":true}`, evidence, challenge: sent.challenge },
-    { now: issuedAt + 10 },
+    { now: issuedAt + 10, expect },
   );
   lines.push(swapped.ok ? "swapped: accepted" : `swapped: ${swapped.error.message}`);
   return lines;
@@ -208,32 +217,40 @@ is found where it is made): another suite is `unsupported_suite`; any other brok
 |---|---|
 | `reviewApproval(request, options): Result<ApprovalReview>` | Every check the app can make before the ceremony, in one pass over one parse |
 | `resolveLifetimePolicy(policy?): Result<ResolvedLifetimePolicy>` | The defaults and bounds of the lifetime checks |
-| `escapeInvisible(text: string): string` | Escapes every character a person cannot see, as JSON escapes |
+| `escapeInvisible(text: string): string` | Escapes every character a person cannot see or a renderer moves (controls, format, blanks, unassigned, right-to-left blocks), and a space it may drop, as JSON escapes |
 
 `reviewApproval` takes what Atta sent (`statement`, `args`, `evidence`, `challenge`) and the device's
 clock, and returns the first failure of these checks, in the order the Go verifier makes its own:
 
-1. the policy and the clock are valid (`invalid_config`, `invalid_call`);
+1. the policy, the clock and the expectation are valid (`invalid_config`, `invalid_call`): the
+   expectation names the deployment, host, proposal, capability and job version, and its nonce, issue
+   time and expiry are all set or all unset;
 2. the arguments are acceptable (`invalid_args`);
 3. the statement parses (`malformed`);
 4. its suite is `webauthn-es256` (`unsupported_suite`);
-5. it matches, field by field: deployment, host, proposal, capability, job version (each only when
-   `options.expect` sets it), arguments hash and evidence hash (always, against the arguments and the
-   evidence about to be displayed), then nonce, issue time and expiry (when set) (`mismatch`, pair
+5. it matches, field by field: deployment, host, proposal, capability, job version (against
+   `options.expect`), arguments hash and evidence hash (against the arguments and the evidence about to
+   be displayed), then nonce, issue time and expiry (when the binding is set) (`mismatch`, pair
    `field`);
 6. the time: expiry after issue time, issue time no later than the clock plus the skew
    (`not_yet_valid`), the clock before the expiry (`expired`), a lifetime within the maximum
    (`ttl_too_long`);
 7. the challenge recomputed from the statement equals the one received (`mismatch`, `field=challenge`).
 
-`options.expect` is what the app itself knows about the action (the proposal the person opened, the host
-it is for), never taken from the request. The lifetime policy has the Go verifier's bounds: a maximum
+`options.expect` is required: it is what the app itself knows about the action (the deployment, host,
+proposal, capability and job version of the one the person opened), never taken from the request, and a
+review without it would accept a statement for any other action. As in Go's `Verify`, a missing or empty
+member is `invalid_call` (`want.Host`, ...), and so is a member the package does not know (a misspelt
+`capabilty`, which would leave the real one unset). Atta's binding, the `nonce`, `issuedAt` and
+`expiresAt` of the statement it issued, is all three or none: a nonce bound without the times accepts a
+statement whose lifetime was moved, so a partial binding is `invalid_call` naming the first unset one
+(`want.Nonce`, `want.IssuedAt`, `want.ExpiresAt`). The lifetime policy has the Go verifier's bounds: a maximum
 lifetime of 5 minutes by default (10 seconds to 15 minutes), a clock skew of 30 seconds by default (0 to
 2 minutes); 0 or left out takes the default, as in Go.
 
 On success the review gives the parsed `statement`, the recomputed `challenge` (the bytes for
 `publicKey.challenge`), the exact `canonical` texts of the statement and the arguments, the same two
-texts as `display` with invisible characters escaped, and `lifetimeSeconds` and `secondsLeft`.
+texts as `display` with invisible and reordering characters escaped (and to be drawn with a pinned direction, see "What is displayed"), and `lifetimeSeconds` and `secondsLeft`.
 
 ### Receipt and client data
 
@@ -299,12 +316,32 @@ compare runes by their UTF-16 units on purpose).
 RFC 8785 keeps strings "as is", so a canonical document may hold characters that are valid, hashed
 exactly as they are, and drawn as something else: a right-to-left override (U+202E) that reverses what
 follows it, a zero-width character, a no-break space that pads a value so the real text hides off
-screen. `review.display` is the canonical text with every control, format (which includes every
-bidirectional control), line or paragraph separator, space other than U+0020, private-use,
-default-ignorable and blank Braille character replaced by the JSON escape of its UTF-16 units, in
-values and in names. The result is still a JSON document and the strict reader reads it as the very
-same value; an escape in it is never ambiguous with a backslash in the text, which the canonical form
-writes as two.
+screen. `review.display` is the canonical text with these characters replaced by the JSON escape of
+their UTF-16 units, in values and in names:
+
+- every control, format (which includes every bidirectional control), line or paragraph separator, space
+  other than U+0020, private-use, default-ignorable, blank Braille character and U+FFFC (which draws as a
+  blank);
+- every unassigned code point;
+- every character of a right-to-left block of Unicode (Hebrew, Arabic, Syriac, Thaana and the others,
+  from a table generated from the Unicode 17 character database, `tools/bidi-table`), because the
+  bidirectional algorithm moves the digits and the punctuation of a JSON document around a strong
+  right-to-left letter: `{"a":"1<alef>","<alef>":2}` and `{"a":"<alef>","<alef>":12}` are drawn alike and
+  hash differently. Text in those scripts is shown as its escapes (`\u05d0`), which costs legibility and
+  nothing else: show the `canonical` text where a person has to read it;
+- a space that is first or last in a string, or next to another space or a quote, which a renderer may
+  collapse or trim; a single space between two characters stays a space.
+
+The result is still a JSON document and the strict reader reads it as the very same value; an escape in
+it is never ambiguous with a backslash in the text, which the canonical form writes as two.
+
+**Draw it in a pinned context.** Escaping what the algorithm moves is not enough in a right-to-left page,
+which reorders the numbers and the punctuation of plain ASCII (`["42","10"]` drawn as `["10","42"]`).
+The element that shows `display` must set the direction, the bidi override and the white space:
+
+```html
+<pre dir="ltr" style="unicode-bidi: bidi-override; white-space: pre-wrap">...</pre>
+```
 
 It cannot tell apart characters that look alike (a Cyrillic "a" and a Latin one) and cannot stop a run
 of combining marks from drawing over its neighbours. Show `canonical` bytes as hex where that matters.

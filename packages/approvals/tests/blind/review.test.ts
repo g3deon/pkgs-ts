@@ -6,6 +6,7 @@ import {
   type ApprovalReview,
   type ApprovalsErrorKind,
   argsHash,
+  type Expectation,
   encodeBase64Url,
   evidenceHash,
   POLICY,
@@ -27,6 +28,14 @@ const ARGS = `{"patch":{"name":"Ana"},"contactId":"c_42"}`;
 const ARGS_CANON = `{"contactId":"c_42","patch":{"name":"Ana"}}`;
 const EVIDENCE = enc("the customer's request, as received");
 const NONCE = new Uint8Array(16).fill(7);
+// What the app knows about the action: required by the review, and equal to what `issue` makes.
+const EXPECT = {
+  deployment: "mejia-prod",
+  host: "host_01",
+  proposal: "p_123",
+  capability: "crm.contacts.update",
+  jobVersion: "7",
+} as const;
 
 function must<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`unexpected refusal: ${r.error.message}`);
@@ -118,13 +127,7 @@ describe("blind: reviewApproval — what passes and what it gives (README 'The r
     const r = must(
       review(i, {
         now: T + 10,
-        expect: {
-          deployment: "mejia-prod",
-          host: "host_01",
-          proposal: "p_123",
-          capability: "crm.contacts.update",
-          jobVersion: "7",
-        },
+        expect: EXPECT,
       }),
     );
     expect(Array.from(r.challenge)).toEqual(Array.from(i.challenge));
@@ -137,11 +140,11 @@ describe("blind: reviewApproval — what passes and what it gives (README 'The r
     expect(r.statement.host).toBe("host_01");
     expect(Array.from(r.statement.argsHash)).toEqual(Array.from(i.statement.argsHash));
     // The arguments may be bytes too, and in any spelling of the same value.
-    expect(review(i, { now: T + 10 }, enc(ARGS)).ok).toBe(true);
+    expect(review(i, { now: T + 10, expect: EXPECT }, enc(ARGS)).ok).toBe(true);
     expect(
       review(
         i,
-        { now: T + 10 },
+        { now: T + 10, expect: EXPECT },
         ` { "contactId" : "c_\\u0034\\u0032" , "patch" : {"name":"Ana"} } `,
       ).ok,
     ).toBe(true);
@@ -150,25 +153,35 @@ describe("blind: reviewApproval — what passes and what it gives (README 'The r
   it("blind: the challenge may be its canonical base64url text; a non-canonical spelling is refused", () => {
     const i = issue();
     const text = encodeBase64Url(i.challenge);
-    expect(review({ doc: i.doc, challenge: text }, { now: T + 10 }).ok).toBe(true);
+    expect(review({ doc: i.doc, challenge: text }, { now: T + 10, expect: EXPECT }).ok).toBe(true);
     // ambiguity: the README does not name the fault for a challenge text that is not canonical
     // base64url; the stricter reading is that it is refused (whatever its kind), never decoded leniently.
-    expect(review({ doc: i.doc, challenge: `${text}=` }, { now: T + 10 }).ok).toBe(false);
-    expect(review({ doc: i.doc, challenge: ` ${text}` }, { now: T + 10 }).ok).toBe(false);
-    expect(review({ doc: i.doc, challenge: text.slice(0, -1) }, { now: T + 10 }).ok).toBe(false);
+    expect(review({ doc: i.doc, challenge: `${text}=` }, { now: T + 10, expect: EXPECT }).ok).toBe(
+      false,
+    );
+    expect(review({ doc: i.doc, challenge: ` ${text}` }, { now: T + 10, expect: EXPECT }).ok).toBe(
+      false,
+    );
+    expect(
+      review({ doc: i.doc, challenge: text.slice(0, -1) }, { now: T + 10, expect: EXPECT }).ok,
+    ).toBe(false);
   });
 });
 
 describe("blind: reviewApproval — what does not match is refused (README checks 5 and 7)", () => {
   it("blind: other arguments than the statement's are mismatch field=argsHash, with the Go message", () => {
     const i = issue();
-    refused(review(i, { now: T + 10 }, `{"deleteAll":true}`), mismatch("argsHash"));
+    refused(review(i, { now: T + 10, expect: EXPECT }, `{"deleteAll":true}`), mismatch("argsHash"));
     refused(
-      review(i, { now: T + 10 }, `{"contactId":"c_42","patch":{"name":"Ana "}}`),
+      review(i, { now: T + 10, expect: EXPECT }, `{"contactId":"c_42","patch":{"name":"Ana "}}`),
       mismatch("argsHash"),
     );
     refused(
-      review(i, { now: T + 10 }, `{"contactId":"c_42","patch":{"name":"Ana"},"x":1}`),
+      review(
+        i,
+        { now: T + 10, expect: EXPECT },
+        `{"contactId":"c_42","patch":{"name":"Ana"},"x":1}`,
+      ),
       mismatch("argsHash"),
     );
   });
@@ -176,97 +189,176 @@ describe("blind: reviewApproval — what does not match is refused (README check
   it("blind: other evidence is mismatch field=evidenceHash", () => {
     const i = issue();
     refused(
-      review(i, { now: T + 10 }, ARGS, enc("the customer's request, as received ")),
+      review(i, { now: T + 10, expect: EXPECT }, ARGS, enc("the customer's request, as received ")),
       mismatch("evidenceHash"),
     );
-    refused(review(i, { now: T + 10 }, ARGS, new Uint8Array(0)), mismatch("evidenceHash"));
+    refused(
+      review(i, { now: T + 10, expect: EXPECT }, ARGS, new Uint8Array(0)),
+      mismatch("evidenceHash"),
+    );
   });
 
   it("blind: a received challenge that differs in one bit is mismatch field=challenge", () => {
     const i = issue();
     const bad = new Uint8Array(i.challenge);
     bad[31] = (bad[31] ?? 0) ^ 1;
-    refused(review({ doc: i.doc, challenge: bad }, { now: T + 10 }), mismatch("challenge"));
+    refused(
+      review({ doc: i.doc, challenge: bad }, { now: T + 10, expect: EXPECT }),
+      mismatch("challenge"),
+    );
     // The challenge of another, valid statement does not pass either.
     refused(
-      review({ doc: i.doc, challenge: issue({ proposal: "p_124" }).challenge }, { now: T + 10 }),
+      review(
+        { doc: i.doc, challenge: issue({ proposal: "p_124" }).challenge },
+        { now: T + 10, expect: EXPECT },
+      ),
       mismatch("challenge"),
     );
   });
 
-  it("blind: expect binds each member it sets; unset members are not compared", () => {
+  it("blind: expect binds every member of the action, and the binding when it is set", () => {
     const i = issue();
     const binding = { nonce: NONCE, issuedAt: T, expiresAt: T + 120 };
-    expect(review(i, { now: T + 10, expect: binding }).ok).toBe(true);
-    expect(review(i, { now: T + 10, expect: { host: undefined } }).ok).toBe(true);
+    expect(review(i, { now: T + 10, expect: { ...EXPECT, ...binding } }).ok).toBe(true);
+    expect(review(i, { now: T + 10, expect: EXPECT }).ok).toBe(true);
     refused(
-      review(i, { now: T + 10, expect: { deployment: "mejia-test" } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, deployment: "mejia-test" } }),
       mismatch("deployment"),
     );
-    refused(review(i, { now: T + 10, expect: { host: "host_02" } }), mismatch("host"));
-    refused(review(i, { now: T + 10, expect: { proposal: "p_124" } }), mismatch("proposal"));
+    refused(review(i, { now: T + 10, expect: { ...EXPECT, host: "host_02" } }), mismatch("host"));
     refused(
-      review(i, { now: T + 10, expect: { capability: "crm.contacts.delete" } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, proposal: "p_124" } }),
+      mismatch("proposal"),
+    );
+    refused(
+      review(i, { now: T + 10, expect: { ...EXPECT, capability: "crm.contacts.delete" } }),
       mismatch("capability"),
     );
-    refused(review(i, { now: T + 10, expect: { jobVersion: "8" } }), mismatch("jobVersion"));
     refused(
-      review(i, { now: T + 10, expect: { ...binding, nonce: new Uint8Array(16).fill(8) } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, jobVersion: "8" } }),
+      mismatch("jobVersion"),
+    );
+    refused(
+      review(i, {
+        now: T + 10,
+        expect: { ...EXPECT, ...binding, nonce: new Uint8Array(16).fill(8) },
+      }),
       mismatch("nonce"),
     );
     refused(
-      review(i, { now: T + 10, expect: { ...binding, issuedAt: T + 1 } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, ...binding, issuedAt: T + 1 } }),
       mismatch("issuedAt"),
     );
     refused(
-      review(i, { now: T + 10, expect: { ...binding, expiresAt: T + 119 } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, ...binding, expiresAt: T + 119 } }),
       mismatch("expiresAt"),
     );
     // Expectations are exact text: no case folding, no trimming.
-    refused(review(i, { now: T + 10, expect: { host: "HOST_01" } }), mismatch("host"));
+    refused(review(i, { now: T + 10, expect: { ...EXPECT, host: "HOST_01" } }), mismatch("host"));
   });
 
   it("blind: fields are compared in the documented order: deployment, host, proposal, capability, jobVersion, argsHash, evidenceHash, nonce", () => {
     const i = issue();
     const other = `{"deleteAll":true}`;
     refused(
-      review(i, { now: T + 10, expect: { deployment: "x", host: "y" } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, deployment: "x", host: "y" } }),
       mismatch("deployment"),
     );
-    refused(review(i, { now: T + 10, expect: { host: "y", proposal: "z" } }), mismatch("host"));
     refused(
-      review(i, { now: T + 10, expect: { proposal: "z", capability: "c" } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, host: "y", proposal: "z" } }),
+      mismatch("host"),
+    );
+    refused(
+      review(i, { now: T + 10, expect: { ...EXPECT, proposal: "z", capability: "c" } }),
       mismatch("proposal"),
     );
     refused(
-      review(i, { now: T + 10, expect: { capability: "c", jobVersion: "9" } }),
+      review(i, { now: T + 10, expect: { ...EXPECT, capability: "c", jobVersion: "9" } }),
       mismatch("capability"),
     );
-    refused(review(i, { now: T + 10, expect: { jobVersion: "9" } }, other), mismatch("jobVersion"));
-    refused(review(i, { now: T + 10 }, other, enc("other evidence")), mismatch("argsHash"));
+    refused(
+      review(i, { now: T + 10, expect: { ...EXPECT, jobVersion: "9" } }, other),
+      mismatch("jobVersion"),
+    );
+    refused(
+      review(i, { now: T + 10, expect: EXPECT }, other, enc("other evidence")),
+      mismatch("argsHash"),
+    );
     const wrongNonce = { nonce: new Uint8Array(16).fill(8), issuedAt: T, expiresAt: T + 120 };
     refused(
-      review(i, { now: T + 10, expect: wrongNonce }, ARGS, enc("other evidence")),
+      review(i, { now: T + 10, expect: { ...EXPECT, ...wrongNonce } }, ARGS, enc("other evidence")),
       mismatch("evidenceHash"),
     );
   });
 
-  // known: A3 — flip to it() when fixed (`expect` with only a nonce or only a time is accepted)
-  it.fails("blind: a partial Atta binding (a nonce without its times) is refused, not half-checked", () => {
-    // ambiguity: the Go verifier refuses a partial binding of nonce/issuedAt/expiresAt as invalid_call
-    // ("a nonce bound without the times accepts a lifetime moved by days"); the README only says each is
-    // compared "when set". Stricter reading: the review refuses a partial binding too.
+  it("blind: a partial Atta binding (a nonce without its times) is refused, not half-checked", () => {
+    // The Go verifier refuses a partial binding of nonce/issuedAt/expiresAt as invalid_call, naming
+    // the first unset one in that order: a nonce bound without the times accepts a lifetime moved.
     const i = issue();
-    for (const partial of [
-      { nonce: NONCE },
-      { issuedAt: T },
-      { nonce: NONCE, issuedAt: T },
-      { expiresAt: T + 120 },
-    ]) {
-      const r = review(i, { now: T + 10, expect: partial });
+    const argument = (partial: object) => {
+      const r = review(i, { now: T + 10, expect: { ...EXPECT, ...partial } as Expectation });
       expect(r.ok, JSON.stringify(Object.keys(partial))).toBe(false);
-      if (!r.ok) expect(r.error.kind).toBe("invalid_call");
-    }
+      if (r.ok) return undefined;
+      expect(r.error.kind).toBe("invalid_call");
+      return r.error.argument;
+    };
+    expect(argument({ nonce: NONCE })).toBe("want.IssuedAt");
+    expect(argument({ issuedAt: T })).toBe("want.Nonce");
+    expect(argument({ nonce: NONCE, issuedAt: T })).toBe("want.ExpiresAt");
+    expect(argument({ expiresAt: T + 120 })).toBe("want.Nonce");
+    expect(argument({ issuedAt: T, expiresAt: T + 120 })).toBe("want.Nonce");
+  });
+
+  it("blind: an expectation that leaves out, nulls or misspells a member of the action is refused", () => {
+    // A statement for another capability, host and deployment must never pass because the app's
+    // expectation was incomplete: each of these is invalid_call, not an accepted approval.
+    const i = issue();
+    const argument = (expectation: unknown) => {
+      const r = review(i, { now: T + 10, expect: expectation as Expectation });
+      expect(r.ok, JSON.stringify(expectation)).toBe(false);
+      if (r.ok) return undefined;
+      expect(r.error.kind).toBe("invalid_call");
+      return r.error.argument;
+    };
+    expect(argument(undefined)).toBe("expect");
+    expect(argument(null)).toBe("expect");
+    expect(argument("host_01")).toBe("expect");
+    expect(argument({})).toBe("want.Deployment");
+    const { deployment, host, proposal, capability, jobVersion, ...rest } = EXPECT;
+    expect(argument({ ...rest, host, proposal, capability, jobVersion })).toBe("want.Deployment");
+    expect(argument({ ...rest, deployment, proposal, capability, jobVersion })).toBe("want.Host");
+    expect(argument({ ...rest, deployment, host, capability, jobVersion })).toBe("want.Proposal");
+    expect(argument({ ...rest, deployment, host, proposal, jobVersion })).toBe("want.Capability");
+    expect(argument({ ...rest, deployment, host, proposal, capability })).toBe("want.JobVersion");
+    // Misspelt, empty, null and not a string.
+    expect(argument({ ...EXPECT, capability: undefined, capabilty: "crm.contacts.update" })).toBe(
+      "expect",
+    );
+    expect(argument({ ...EXPECT, host: "" })).toBe("want.Host");
+    expect(argument({ ...EXPECT, host: null })).toBe("want.Host");
+    expect(argument({ ...EXPECT, proposal: 5 })).toBe("want.Proposal");
+    expect(argument({ ...EXPECT, capability: "crm contacts" })).toBe("want.Capability");
+    // A nonce that is not bytes, times that are not whole numbers.
+    const binding = { nonce: NONCE, issuedAt: T, expiresAt: T + 120 };
+    expect(argument({ ...EXPECT, ...binding, nonce: "AAAA" })).toBe("want.Nonce");
+    expect(argument({ ...EXPECT, ...binding, nonce: new ArrayBuffer(16) })).toBe("want.Nonce");
+    expect(argument({ ...EXPECT, ...binding, issuedAt: "1" })).toBe("want.IssuedAt");
+    expect(argument({ ...EXPECT, ...binding, expiresAt: 1.5 })).toBe("want.ExpiresAt");
+  });
+
+  it("blind: the statement of another host, capability and deployment is not accepted for want", () => {
+    // The reviewer's reproduction: a crm.contacts.delete for another host and deployment, with the
+    // app's expectation naming the action it opened.
+    const other = issue({
+      deployment: "other-prod",
+      host: "host_99",
+      capability: "crm.contacts.delete",
+    });
+    refused(review(other, { now: T + 10, expect: EXPECT }), mismatch("deployment"));
+    refused(
+      review(other, { now: T + 10, expect: { ...EXPECT, deployment: "other-prod" } }),
+      mismatch("host"),
+    );
   });
 });
 
@@ -274,17 +366,26 @@ describe("blind: reviewApproval — the order of the checks (README checks 1 to 
   it("blind: unsupported suite is reported after arguments and parsing, before any field mismatch", () => {
     const i = issue();
     const doc = swap(i.doc, `"suite":"webauthn-es256"`, `"suite":"webauthn-es384"`);
-    refused(review({ doc, challenge: i.challenge }, { now: T + 10, expect: { host: "host_02" } }), {
-      code: 91902,
-      kind: "unsupported_suite",
-      message: "91902 The approval suite is not supported",
-    });
+    refused(
+      review(
+        { doc, challenge: i.challenge },
+        { now: T + 10, expect: { ...EXPECT, host: "host_02" } },
+      ),
+      {
+        code: 91902,
+        kind: "unsupported_suite",
+        message: "91902 The approval suite is not supported",
+      },
+    );
     // Arguments come first.
-    refused(review({ doc, challenge: i.challenge }, { now: T + 10 }, `{"a":null}`), {
-      code: 91917,
-      kind: "invalid_args",
-      reason: "Null",
-    });
+    refused(
+      review({ doc, challenge: i.challenge }, { now: T + 10, expect: EXPECT }, `{"a":null}`),
+      {
+        code: 91917,
+        kind: "invalid_args",
+        reason: "Null",
+      },
+    );
   });
 
   it("blind: a bad policy or clock comes first, then the arguments, then the statement", () => {
@@ -292,7 +393,7 @@ describe("blind: reviewApproval — the order of the checks (README checks 1 to 
     refused(
       review(
         { doc: "not json", challenge: i.challenge },
-        { now: T, policy: { maxTtlSeconds: 5 } },
+        { now: T, policy: { maxTtlSeconds: 5 }, expect: EXPECT },
         `{"a":null}`,
       ),
       {
@@ -303,7 +404,7 @@ describe("blind: reviewApproval — the order of the checks (README checks 1 to 
     );
     for (const now of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
       refused(
-        review({ doc: "not json", challenge: i.challenge }, { now }, `{"a":null}`),
+        review({ doc: "not json", challenge: i.challenge }, { now, expect: EXPECT }, `{"a":null}`),
         {
           code: 91916,
           kind: "invalid_call",
@@ -312,58 +413,67 @@ describe("blind: reviewApproval — the order of the checks (README checks 1 to 
         `now=${now}`,
       );
     }
-    refused(review({ doc: "not json", challenge: i.challenge }, { now: T }, `{"a":null}`), {
+    refused(
+      review({ doc: "not json", challenge: i.challenge }, { now: T, expect: EXPECT }, `{"a":null}`),
+      {
+        code: 91917,
+        kind: "invalid_args",
+        reason: "Null",
+        message: "91917 The action's arguments are not acceptable JSON reason=Null",
+      },
+    );
+    refused(review({ doc: "not json", challenge: i.challenge }, { now: T, expect: EXPECT }, ""), {
       code: 91917,
       kind: "invalid_args",
-      reason: "Null",
-      message: "91917 The action's arguments are not acceptable JSON reason=Null",
     });
-    refused(review({ doc: "not json", challenge: i.challenge }, { now: T }, ""), {
-      code: 91917,
-      kind: "invalid_args",
-    });
-    refused(review({ doc: "{}", challenge: i.challenge }, { now: T }), {
+    refused(review({ doc: "{}", challenge: i.challenge }, { now: T, expect: EXPECT }), {
       code: 91901,
       kind: "malformed",
       part: "statement",
       reason: "Missing member",
     });
-    refused(review({ doc: `﻿${i.doc}`, challenge: i.challenge }, { now: T }), {
+    refused(review({ doc: `﻿${i.doc}`, challenge: i.challenge }, { now: T, expect: EXPECT }), {
       code: 91901,
       kind: "malformed",
       part: "json",
       reason: "Byte order mark",
     });
-    refused(review({ doc: i.doc + " ".repeat(5000), challenge: i.challenge }, { now: T }), {
-      code: 91901,
-      kind: "malformed",
-      part: "json",
-      reason: "Too long",
-    });
+    refused(
+      review({ doc: i.doc + " ".repeat(5000), challenge: i.challenge }, { now: T, expect: EXPECT }),
+      {
+        code: 91901,
+        kind: "malformed",
+        part: "json",
+        reason: "Too long",
+      },
+    );
   });
 
   it("blind: time failures come after field mismatches and before the challenge check", () => {
     const i = issue();
     const badChallenge = new Uint8Array(32).fill(1);
-    refused(review({ doc: i.doc, challenge: badChallenge }, { now: T + 120 }), {
+    refused(review({ doc: i.doc, challenge: badChallenge }, { now: T + 120, expect: EXPECT }), {
       code: 91904,
       kind: "expired",
     });
-    refused(review(i, { now: T + 120 }, `{"deleteAll":true}`), mismatch("argsHash"));
+    refused(
+      review(i, { now: T + 120, expect: EXPECT }, `{"deleteAll":true}`),
+      mismatch("argsHash"),
+    );
     // Within the time step: not yet valid, then expired, then the lifetime.
     const long = issue({ expiresAt: T + 301 });
-    refused(review(long, { now: T - 31 }), { code: 91905, kind: "not_yet_valid" });
-    refused(review(long, { now: T + 301 }), { code: 91904, kind: "expired" });
-    refused(review(long, { now: T }), { code: 91906, kind: "ttl_too_long" });
+    refused(review(long, { now: T - 31, expect: EXPECT }), { code: 91905, kind: "not_yet_valid" });
+    refused(review(long, { now: T + 301, expect: EXPECT }), { code: 91904, kind: "expired" });
+    refused(review(long, { now: T, expect: EXPECT }), { code: 91906, kind: "ttl_too_long" });
   });
 
   it("blind: expiresAt not after issuedAt is malformed, before the challenge is compared", () => {
     const i = issue();
     const same = swap(i.doc, `"expiresAt":${T + 120}`, `"expiresAt":${T}`);
-    const r = review({ doc: same, challenge: i.challenge }, { now: T - 5 });
+    const r = review({ doc: same, challenge: i.challenge }, { now: T - 5, expect: EXPECT });
     refused(r, { code: 91901, kind: "malformed" });
     const before = swap(i.doc, `"expiresAt":${T + 120}`, `"expiresAt":${T - 1}`);
-    refused(review({ doc: before, challenge: i.challenge }, { now: T - 5 }), {
+    refused(review({ doc: before, challenge: i.challenge }, { now: T - 5, expect: EXPECT }), {
       code: 91901,
       kind: "malformed",
     });
@@ -378,26 +488,32 @@ describe("blind: reviewApproval — lifetime boundaries (README: MaxTTL 10 s to 
       kind: "not_yet_valid",
       message: "91905 The approval is not valid yet",
     };
-    expect(review(i, { now: T - 30 }).ok).toBe(true);
-    refused(review(i, { now: T - 31 }), nyv);
-    expect(review(i, { now: T - 30, policy: { clockSkewSeconds: 0 } }).ok).toBe(true);
-    refused(review(i, { now: T - 31, policy: { clockSkewSeconds: 0 } }), nyv);
-    expect(review(i, { now: T - 120, policy: { clockSkewSeconds: 120 } }).ok).toBe(true);
-    refused(review(i, { now: T - 121, policy: { clockSkewSeconds: 120 } }), nyv);
-    expect(review(i, { now: T - 1, policy: { clockSkewSeconds: 1 } }).ok).toBe(true);
-    refused(review(i, { now: T - 2, policy: { clockSkewSeconds: 1 } }), nyv);
+    expect(review(i, { now: T - 30, expect: EXPECT }).ok).toBe(true);
+    refused(review(i, { now: T - 31, expect: EXPECT }), nyv);
+    expect(review(i, { now: T - 30, policy: { clockSkewSeconds: 0 }, expect: EXPECT }).ok).toBe(
+      true,
+    );
+    refused(review(i, { now: T - 31, policy: { clockSkewSeconds: 0 }, expect: EXPECT }), nyv);
+    expect(review(i, { now: T - 120, policy: { clockSkewSeconds: 120 }, expect: EXPECT }).ok).toBe(
+      true,
+    );
+    refused(review(i, { now: T - 121, policy: { clockSkewSeconds: 120 }, expect: EXPECT }), nyv);
+    expect(review(i, { now: T - 1, policy: { clockSkewSeconds: 1 }, expect: EXPECT }).ok).toBe(
+      true,
+    );
+    refused(review(i, { now: T - 2, policy: { clockSkewSeconds: 1 }, expect: EXPECT }), nyv);
   });
 
   it("blind: now = expiresAt − 1 passes with one second left; now = expiresAt is expired", () => {
     const i = issue();
-    const last = must(review(i, { now: T + 119 }));
+    const last = must(review(i, { now: T + 119, expect: EXPECT }));
     expect(last.secondsLeft).toBe(1);
-    refused(review(i, { now: T + 120 }), {
+    refused(review(i, { now: T + 120, expect: EXPECT }), {
       code: 91904,
       kind: "expired",
       message: "91904 The approval has expired",
     });
-    refused(review(i, { now: T + 100000 }), { code: 91904, kind: "expired" });
+    refused(review(i, { now: T + 100000, expect: EXPECT }), { code: 91904, kind: "expired" });
   });
 
   it("blind: a lifetime at the maximum passes and one second more is ttl_too_long (300 default, 10, 900)", () => {
@@ -406,22 +522,60 @@ describe("blind: reviewApproval — lifetime boundaries (README: MaxTTL 10 s to 
       kind: "ttl_too_long",
       message: "91906 The approval's lifetime is too long",
     };
-    expect(must(review(issue({ expiresAt: T + 300 }), { now: T })).lifetimeSeconds).toBe(300);
-    refused(review(issue({ expiresAt: T + 301 }), { now: T }), ttl);
-    expect(review(issue({ expiresAt: T + 300 }), { now: T, policy: { maxTtlSeconds: 0 } }).ok).toBe(
-      true,
-    );
-    refused(review(issue({ expiresAt: T + 301 }), { now: T, policy: { maxTtlSeconds: 0 } }), ttl);
-    expect(review(issue({ expiresAt: T + 10 }), { now: T, policy: { maxTtlSeconds: 10 } }).ok).toBe(
-      true,
-    );
-    refused(review(issue({ expiresAt: T + 11 }), { now: T, policy: { maxTtlSeconds: 10 } }), ttl);
     expect(
-      review(issue({ expiresAt: T + 900 }), { now: T, policy: { maxTtlSeconds: 900 } }).ok,
+      must(review(issue({ expiresAt: T + 300 }), { now: T, expect: EXPECT })).lifetimeSeconds,
+    ).toBe(300);
+    refused(review(issue({ expiresAt: T + 301 }), { now: T, expect: EXPECT }), ttl);
+    expect(
+      review(issue({ expiresAt: T + 300 }), {
+        now: T,
+        policy: { maxTtlSeconds: 0 },
+        expect: EXPECT,
+      }).ok,
     ).toBe(true);
-    refused(review(issue({ expiresAt: T + 901 }), { now: T, policy: { maxTtlSeconds: 900 } }), ttl);
+    refused(
+      review(issue({ expiresAt: T + 301 }), {
+        now: T,
+        policy: { maxTtlSeconds: 0 },
+        expect: EXPECT,
+      }),
+      ttl,
+    );
+    expect(
+      review(issue({ expiresAt: T + 10 }), {
+        now: T,
+        policy: { maxTtlSeconds: 10 },
+        expect: EXPECT,
+      }).ok,
+    ).toBe(true);
+    refused(
+      review(issue({ expiresAt: T + 11 }), {
+        now: T,
+        policy: { maxTtlSeconds: 10 },
+        expect: EXPECT,
+      }),
+      ttl,
+    );
+    expect(
+      review(issue({ expiresAt: T + 900 }), {
+        now: T,
+        policy: { maxTtlSeconds: 900 },
+        expect: EXPECT,
+      }).ok,
+    ).toBe(true);
+    refused(
+      review(issue({ expiresAt: T + 901 }), {
+        now: T,
+        policy: { maxTtlSeconds: 900 },
+        expect: EXPECT,
+      }),
+      ttl,
+    );
     // Times at the ends of the range do not overflow into acceptance.
-    refused(review(issue({ issuedAt: 0, expiresAt: 9007199254740991 }), { now: 1 }), ttl);
+    refused(
+      review(issue({ issuedAt: 0, expiresAt: 9007199254740991 }), { now: 1, expect: EXPECT }),
+      ttl,
+    );
   });
 
   it("blind: resolveLifetimePolicy fills the defaults and refuses out-of-range settings with setting and reason", () => {
@@ -479,13 +633,15 @@ describe("blind: reviewApproval — what it computes it computes itself", () => 
     const args = ` {"z":[3,2,1],"a":{"\\u0062":"\\u00e9"}} `;
     const canon = must(canonicalize(args, 1 << 16));
     const i = issue({ argsHash: must(argsHash(args)) });
-    const r = must(review(i, { now: T }, args));
+    const r = must(review(i, { now: T, expect: EXPECT }, args));
     expect(r.canonical.args).toBe(canon);
     expect(canon).toBe(`{"a":{"b":"é"},"z":[3,2,1]}`);
     expect(Array.from(r.challenge)).toEqual(Array.from(must(statementChallenge(r.statement))));
     // A respelled statement document is still one statement: same canonical text, same challenge.
     const respelled = ` ${swap(i.doc, `"host":"host_01"`, `"host" : "host\\u005f01"`)}\n`;
-    const r2 = must(review({ doc: respelled, challenge: i.challenge }, { now: T }, args));
+    const r2 = must(
+      review({ doc: respelled, challenge: i.challenge }, { now: T, expect: EXPECT }, args),
+    );
     expect(r2.canonical.statement).toBe(i.doc);
   });
 });

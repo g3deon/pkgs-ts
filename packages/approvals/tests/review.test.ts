@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type ApprovalRequest,
   argsHash,
+  type Expectation,
   encodeBase64Url,
   escapeInvisible,
   evidenceHash,
@@ -18,6 +19,14 @@ import { statement, text, toHex } from "./helpers.js";
 const NOW = 1764699890;
 const ARGS = `{"contactId":"c_42","patch":{"name":"Ana"}}`;
 const EVIDENCE = text("the customer's request, as received");
+// What the app knows about the action the statement helper makes: the review requires all of it.
+const EXPECT = {
+  deployment: statement().deployment,
+  host: statement().host,
+  proposal: statement().proposal,
+  capability: statement().capability,
+  jobVersion: statement().jobVersion,
+} as const;
 
 function must<T>(result: { ok: true; value: T } | { ok: false; error: { message: string } }): T {
   if (!result.ok) throw new Error(result.error.message);
@@ -45,7 +54,7 @@ function request(
 
 function refusal(
   req: ApprovalRequest,
-  options: Parameters<typeof reviewApproval>[1] = { now: NOW },
+  options: Parameters<typeof reviewApproval>[1] = { now: NOW, expect: EXPECT },
 ): string {
   const got = reviewApproval(req, options);
   return got.ok ? "ok" : got.error.message;
@@ -53,7 +62,7 @@ function refusal(
 
 describe("reviewApproval", () => {
   it("accepts what Atta issued for exactly these arguments and this evidence", () => {
-    const got = reviewApproval(request(), { now: NOW });
+    const got = reviewApproval(request(), { now: NOW, expect: EXPECT });
     expect(got.ok).toBe(true);
     if (got.ok) {
       expect(got.value.statement.host).toBe("host_01");
@@ -116,7 +125,7 @@ describe("reviewApproval", () => {
 
   it("shows the arguments' canonical form, the one that was hashed, however they were written", () => {
     const messy = ` { "patch" : {"name":"Ana"} , "contactId":"c_42" } `;
-    const got = reviewApproval(request({}, { args: messy }), { now: NOW });
+    const got = reviewApproval(request({}, { args: messy }), { now: NOW, expect: EXPECT });
     expect(got.ok && got.value.canonical.args).toBe(ARGS);
   });
 
@@ -151,39 +160,52 @@ describe("reviewApproval", () => {
         ["capability", "crm.contacts.delete"],
         ["jobVersion", "99"],
       ] as const) {
-        expect(refusal(request(), { now: NOW, expect: { [field]: wrong } })).toBe(
+        expect(refusal(request(), { now: NOW, expect: { ...EXPECT, [field]: wrong } })).toBe(
           `91903 The approval is for another action field=${field}`,
         );
-        expect(refusal(request(), { now: NOW, expect: { [field]: statement()[field] } })).toBe(
-          "ok",
-        );
+        expect(
+          refusal(request(), { now: NOW, expect: { ...EXPECT, [field]: statement()[field] } }),
+        ).toBe("ok");
       }
-      expect(refusal(request(), { now: NOW, expect: { host: "x", proposal: "y" } })).toContain(
-        "field=host",
-      );
+      expect(
+        refusal(request(), { now: NOW, expect: { ...EXPECT, host: "x", proposal: "y" } }),
+      ).toContain("field=host");
     });
 
-    it("binds the nonce and the times Atta issued, each only when set", () => {
+    it("binds the nonce and the times Atta issued, all three or none", () => {
       const s = statement();
+      const bound = { nonce: s.nonce, issuedAt: s.issuedAt, expiresAt: s.expiresAt };
+      expect(refusal(request(), { now: NOW, expect: { ...EXPECT, ...bound } })).toBe("ok");
       expect(
         refusal(request(), {
           now: NOW,
-          expect: { nonce: s.nonce, issuedAt: s.issuedAt, expiresAt: s.expiresAt },
+          expect: { ...EXPECT, ...bound, nonce: new Uint8Array(16).fill(4) },
         }),
-      ).toBe("ok");
-      expect(
-        refusal(request(), { now: NOW, expect: { nonce: new Uint8Array(16).fill(4) } }),
       ).toContain("field=nonce");
-      expect(refusal(request(), { now: NOW, expect: { issuedAt: s.issuedAt + 1 } })).toContain(
-        "field=issuedAt",
-      );
+      expect(
+        refusal(request(), {
+          now: NOW,
+          expect: { ...EXPECT, ...bound, issuedAt: s.issuedAt + 1 },
+        }),
+      ).toContain("field=issuedAt");
       // A lifetime stretched by days while the nonce and the action stay right.
       expect(
         refusal(request({ expiresAt: s.expiresAt + 86400 }), {
           now: NOW,
-          expect: { expiresAt: s.expiresAt },
+          expect: { ...EXPECT, ...bound },
         }),
       ).toContain("field=expiresAt");
+      // A binding of some of the three is a call the review refuses, as Go's Verify does.
+      for (const [partial, argument] of [
+        [{ nonce: s.nonce }, "want.IssuedAt"],
+        [{ issuedAt: s.issuedAt }, "want.Nonce"],
+        [{ expiresAt: s.expiresAt }, "want.Nonce"],
+        [{ nonce: s.nonce, issuedAt: s.issuedAt }, "want.ExpiresAt"],
+      ] as const) {
+        expect(
+          refusal(request(), { now: NOW, expect: { ...EXPECT, ...partial } as Expectation }),
+        ).toBe(`91916 Invalid call to approvals argument=${argument}`);
+      }
     });
   });
 
@@ -201,40 +223,52 @@ describe("reviewApproval", () => {
 
     it("refuses an issue time ahead of the clock by more than the skew, and takes exactly the skew", () => {
       const s = statement();
-      expect(refusal(request(), { now: s.issuedAt - 30 })).toBe("ok");
-      expect(refusal(request(), { now: s.issuedAt - 31 })).toBe(
+      expect(refusal(request(), { now: s.issuedAt - 30, expect: EXPECT })).toBe("ok");
+      expect(refusal(request(), { now: s.issuedAt - 31, expect: EXPECT })).toBe(
         "91905 The approval is not valid yet",
       );
-      expect(refusal(request(), { now: s.issuedAt - 60, policy: { clockSkewSeconds: 60 } })).toBe(
-        "ok",
+      expect(
+        refusal(request(), {
+          now: s.issuedAt - 60,
+          policy: { clockSkewSeconds: 60 },
+          expect: EXPECT,
+        }),
+      ).toBe("ok");
+      expect(refusal(request(), { now: 0, expect: EXPECT })).toBe(
+        "91905 The approval is not valid yet",
       );
-      expect(refusal(request(), { now: 0 })).toBe("91905 The approval is not valid yet");
     });
 
     it("refuses an expired statement from the second it expires", () => {
       const s = statement();
-      expect(refusal(request(), { now: s.expiresAt - 1 })).toBe("ok");
-      expect(refusal(request(), { now: s.expiresAt })).toBe("91904 The approval has expired");
-      expect(refusal(request(), { now: s.expiresAt + 100000 })).toBe(
+      expect(refusal(request(), { now: s.expiresAt - 1, expect: EXPECT })).toBe("ok");
+      expect(refusal(request(), { now: s.expiresAt, expect: EXPECT })).toBe(
+        "91904 The approval has expired",
+      );
+      expect(refusal(request(), { now: s.expiresAt + 100000, expect: EXPECT })).toBe(
         "91904 The approval has expired",
       );
     });
 
     it("refuses a lifetime over the maximum, and takes exactly the maximum", () => {
       const s = statement();
-      expect(refusal(request({ expiresAt: s.issuedAt + 300 }), { now: NOW })).toBe("ok");
-      expect(refusal(request({ expiresAt: s.issuedAt + 301 }), { now: NOW })).toBe(
+      expect(refusal(request({ expiresAt: s.issuedAt + 300 }), { now: NOW, expect: EXPECT })).toBe(
+        "ok",
+      );
+      expect(refusal(request({ expiresAt: s.issuedAt + 301 }), { now: NOW, expect: EXPECT })).toBe(
         "91906 The approval's lifetime is too long",
       );
       expect(
         refusal(request({ expiresAt: s.issuedAt + 900 }), {
           now: NOW,
+          expect: EXPECT,
           policy: { maxTtlSeconds: 900 },
         }),
       ).toBe("ok");
       expect(
         refusal(request({ expiresAt: s.issuedAt + 120 }), {
           now: NOW,
+          expect: EXPECT,
           policy: { maxTtlSeconds: 60 },
         }),
       ).toBe("91906 The approval's lifetime is too long");
@@ -242,7 +276,7 @@ describe("reviewApproval", () => {
 
     it("refuses a clock that is not a whole number of seconds", () => {
       for (const now of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY, 2 ** 53]) {
-        expect(refusal(request(), { now }), String(now)).toBe(
+        expect(refusal(request(), { now, expect: EXPECT }), String(now)).toBe(
           "91916 Invalid call to approvals argument=now",
         );
       }
@@ -256,7 +290,10 @@ describe("reviewApproval", () => {
     );
     expect(refusal(wrongEverything)).toContain("91917");
     expect(
-      refusal({ ...wrongEverything, args: ARGS }, { now: NOW, expect: { host: "host_01" } }),
+      refusal(
+        { ...wrongEverything, args: ARGS },
+        { now: NOW, expect: { ...EXPECT, host: "host_01" } },
+      ),
     ).toContain("field=host");
     expect(
       refusal({
@@ -326,9 +363,13 @@ describe("resolveLifetimePolicy", () => {
   });
 
   it("refuses a policy the review is given badly, before it reads anything", () => {
-    expect(refusal(request(), { now: NOW, policy: { maxTtlSeconds: 5 } })).toContain(
-      "setting=MaxTTL",
-    );
+    expect(
+      refusal(request(), {
+        now: NOW,
+        policy: { maxTtlSeconds: 5 },
+        expect: EXPECT,
+      }),
+    ).toContain("setting=MaxTTL");
   });
 });
 
@@ -365,12 +406,36 @@ describe("what is displayed", () => {
     for (const visible of [
       "abc XYZ 019 <>&/",
       "caf\u00e9",
-      "\u0416\u4e2d\u6587\u05d0",
+      "\u0416\u4e2d\u6587",
       "\u{1F600}",
       "\u20ac",
     ]) {
       expect(escapeInvisible(visible)).toBe(visible);
     }
+  });
+
+  it("escapes what the bidirectional algorithm moves: right-to-left letters and Arabic numbers", () => {
+    expect(escapeInvisible("\u05d0")).toBe("\\u05d0");
+    expect(escapeInvisible("\u0627\u0660")).toBe("\\u0627\\u0660");
+    expect(escapeInvisible("\u{10800}")).toBe("\\ud802\\udc00");
+    // A weak character of a right-to-left block (the Extended Arabic-Indic digits, the Arabic percent
+    // sign) is escaped with the letters beside it.
+    expect(escapeInvisible("\u06f1")).toBe("\\u06f1");
+    expect(escapeInvisible("\u066a")).toBe("\\u066a");
+  });
+
+  it("escapes the blank that is not a space, and a space the renderer may drop", () => {
+    expect(escapeInvisible("a\ufffcb")).toBe("a\\ufffcb");
+    expect(escapeInvisible("a b")).toBe("a b");
+    expect(escapeInvisible("a  b")).toBe("a\\u0020\\u0020b");
+    expect(escapeInvisible('" a"')).toBe('"\\u0020a"');
+    expect(escapeInvisible('"a "')).toBe('"a\\u0020"');
+    expect(escapeInvisible(" a")).toBe("\\u0020a");
+    expect(escapeInvisible("a ")).toBe("a\\u0020");
+  });
+
+  it("escapes an unassigned code point", () => {
+    expect(escapeInvisible("\u0378")).toBe("\\u0378");
   });
 
   it("escapes an astral invisible character as the two escapes of its surrogate pair", () => {
@@ -407,7 +472,7 @@ describe("what is displayed", () => {
         evidence: EVIDENCE,
         challenge: must(statementChallenge(s)),
       },
-      { now: NOW },
+      { now: NOW, expect: EXPECT },
     );
     expect(got.ok).toBe(true);
     if (got.ok) {

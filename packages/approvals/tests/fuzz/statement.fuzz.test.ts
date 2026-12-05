@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   argsHash,
+  type Expectation,
   evidenceHash,
   jcs,
   parseStatement,
@@ -254,8 +255,7 @@ describe("statements under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: A3 (missing expectation) — flip to it() when fixed
-  it.fails(
+  it(
     "reviewApproval refuses a review whose expectation leaves out who the action is for (A3)",
     () => {
       const now = 1_800_000_000;
@@ -291,7 +291,7 @@ describe("statements under fuzzing", () => {
                     };
             const review = reviewApproval(
               { statement: json.value, args, evidence, challenge: challenge.value },
-              { now, expect: expect_ },
+              { now, expect: expect_ as unknown as Expectation },
             );
             expect(review.ok).toBe(false);
           },
@@ -302,8 +302,7 @@ describe("statements under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: A4 (run-time types trusted) — flip to it() when fixed
-  it.fails(
+  it(
     "statementJson never throws on fields of the wrong run-time type (A4)",
     () => {
       fc.assert(
@@ -321,8 +320,7 @@ describe("statements under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: A4 (run-time types trusted) — flip to it() when fixed
-  it.fails(
+  it(
     "what statementJson accepts, parseStatement reads back to the same statement, whatever the run-time types (A4)",
     () => {
       const wrong: fc.Arbitrary<[string, unknown]> = fc.oneof(

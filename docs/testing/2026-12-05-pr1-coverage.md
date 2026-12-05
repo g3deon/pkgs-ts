@@ -78,8 +78,26 @@ a median of 100% busy and the median spread was 15%. Treat these numbers as prov
 
 ## Findings and the tests that pin them
 
-Each pinning test is `it.fails` today. When the finding is fixed, the test starts to pass, vitest
-reports it as an unexpected pass, and it should be flipped to `it(...)`.
+**Status.** A1 to A5, P1 and P2 are fixed on the PR 1 branch and their tests are plain `it(...)` now;
+none is `it.fails` any more. How each was fixed:
+
+- A1: `escapeInvisible` escapes every character of a right-to-left block and every R, AL and AN code
+  point, from a table generated from the Unicode 17 character database (`tools/bidi-table`); the README
+  requires drawing the display with `dir="ltr"`, `unicode-bidi: bidi-override` and `white-space: pre-wrap`.
+- A2: it also escapes U+FFFC, every unassigned code point, and a space that is first, last or next to
+  another space or a quote.
+- A3: `Expectation` is required and complete (deployment, host, proposal, capability, job version) and
+  its nonce, times binding is all or none, as Go's `Verify` has it; an expectation that is missing, has
+  an unknown member or breaks either rule is `invalid_call`.
+- A4: `isValidText`, `statementJson` and `checkClientData` check their run-time types
+  (`approvals/tests/hardening.test.ts`).
+- A5: `readStatement` judges `issuedAt` whole (kind, then range) before `expiresAt`, as Go's parser does
+  (same file).
+- P1: `Denied.covers` of a non-string is `true` (fails closed).
+- P2: `buildGrant` and `newCatalog` read each list once, into a copy that is checked and stored.
+
+Before the fixes each pinning test was `it.fails`; when a finding was fixed, vitest reported the unexpected
+pass and the test was flipped to `it(...)`.
 
 | ID | Finding | Pinned by (file › test) |
 |---|---|---|

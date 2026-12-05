@@ -50,6 +50,15 @@ export function checkClientData(
   clientDataJSON: Uint8Array,
   expect: ClientDataExpectation,
 ): Result<ClientData> {
+  // The types say what these are; a caller without them could pass a string of origins, which
+  // `includes` would read as a substring test, or no challenge, which would match an empty one.
+  if (!(clientDataJSON instanceof Uint8Array)) return refuse("clientData");
+  if (!(expect.challenge instanceof Uint8Array) || expect.challenge.length === 0) {
+    return fail("invalid_call", { argument: "expect.challenge" });
+  }
+  if (!Array.isArray(expect.origins) || expect.origins.length === 0) {
+    return fail("invalid_call", { argument: "expect.origins" });
+  }
   let body = clientDataJSON;
   if (body.length >= 3 && body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) {
     body = body.subarray(3);

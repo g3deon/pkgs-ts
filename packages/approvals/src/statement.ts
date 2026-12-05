@@ -106,6 +106,9 @@ export function evidenceHash(evidence: Uint8Array): Uint8Array {
  * count is the byte count.
  */
 export function isValidText(text: string): boolean {
+  // The types promise a string; a caller without them may pass anything, and `.length` of a number
+  // is undefined, which every comparison below reads as "fine".
+  if (typeof text !== "string") return false;
   if (text.length < 1 || text.length > LIMITS.maxTextBytes) return false;
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
@@ -119,7 +122,12 @@ function invalid(argument: string): Result<never> {
 }
 
 function validTime(seconds: number): boolean {
-  return Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= LIMITS.maxUnix;
+  return (
+    typeof seconds === "number" &&
+    Number.isSafeInteger(seconds) &&
+    seconds >= 0 &&
+    seconds <= LIMITS.maxUnix
+  );
 }
 
 /**
@@ -128,19 +136,34 @@ function validTime(seconds: number): boolean {
  * `invalid_call` naming it as Go does ("Statement.Host"), a zero hash (a field never filled) among them.
  */
 function validate(s: Statement): Result<undefined> {
+  if (typeof s !== "object" || s === null) return invalid("Statement");
   if (s.suite !== SUITE_WEBAUTHN_ES256) return fail("unsupported_suite");
   if (!isValidText(s.deployment)) return invalid("Statement.Deployment");
   if (!isValidText(s.host)) return invalid("Statement.Host");
   if (!isValidText(s.proposal)) return invalid("Statement.Proposal");
   if (!isValidText(s.capability)) return invalid("Statement.Capability");
   if (!isValidText(s.jobVersion)) return invalid("Statement.JobVersion");
-  if (s.argsHash.length !== LIMITS.hashBytes || isZero(s.argsHash)) {
+  // `instanceof Uint8Array` and not `.length`: an ArrayBuffer, a plain array or a string has a size
+  // too, and encodeBase64Url would write something else than the bytes the caller meant.
+  if (
+    !(s.argsHash instanceof Uint8Array) ||
+    s.argsHash.length !== LIMITS.hashBytes ||
+    isZero(s.argsHash)
+  ) {
     return invalid("Statement.ArgsHash");
   }
-  if (s.evidenceHash.length !== LIMITS.hashBytes || isZero(s.evidenceHash)) {
+  if (
+    !(s.evidenceHash instanceof Uint8Array) ||
+    s.evidenceHash.length !== LIMITS.hashBytes ||
+    isZero(s.evidenceHash)
+  ) {
     return invalid("Statement.EvidenceHash");
   }
-  if (s.nonce.length < LIMITS.minNonceBytes || s.nonce.length > LIMITS.maxNonceBytes) {
+  if (
+    !(s.nonce instanceof Uint8Array) ||
+    s.nonce.length < LIMITS.minNonceBytes ||
+    s.nonce.length > LIMITS.maxNonceBytes
+  ) {
     return invalid("Statement.Nonce");
   }
   if (!validTime(s.issuedAt)) return invalid("Statement.IssuedAt");
@@ -288,12 +311,12 @@ export function readStatement(root: Value): Result<Statement> {
   if (isZero(evidenceHash.bytes)) return malformed("statement", "Zero hash");
   const nonce = bytesOf(m.nonce, LIMITS.minNonceBytes, LIMITS.maxNonceBytes);
   if ("reason" in nonce) return malformed("statement", nonce.reason);
-  if (m.issuedAt.kind !== "integer" || m.expiresAt.kind !== "integer") {
-    return malformed("statement", "Not an integer");
-  }
-  if (m.issuedAt.value < 0 || m.expiresAt.value < 0) {
-    return malformed("statement", "Time out of range");
-  }
+  // Each time is judged whole before the next, kind and then range, as Go's parser does, so a
+  // document with two faults gets the reason of the first.
+  if (m.issuedAt.kind !== "integer") return malformed("statement", "Not an integer");
+  if (m.issuedAt.value < 0) return malformed("statement", "Time out of range");
+  if (m.expiresAt.kind !== "integer") return malformed("statement", "Not an integer");
+  if (m.expiresAt.value < 0) return malformed("statement", "Time out of range");
   return ok({
     suite: suite.text,
     deployment: deployment.text,

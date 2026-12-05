@@ -297,7 +297,9 @@ export function newCatalog(service: string, definitions: readonly Definition[]):
     const descriptionReason =
       typeof d.description === "string" ? checkDescription(d.description) : reasons.empty;
     if (descriptionReason !== "") return catalogFault("description", i, descriptionReason, d.name);
-    const scopes = Array.isArray(d.scopes) ? d.scopes : [];
+    // Read once, into a copy that is checked and stored (a list whose reads change cannot be checked
+    // as one thing and kept as another).
+    const scopes: string[] = Array.isArray(d.scopes) ? Array.from(d.scopes) : [];
     if (scopes.length > limits.maxScopes) {
       return catalogFault("scopes", i, reasons.tooManyScopes, d.name);
     }
@@ -312,7 +314,7 @@ export function newCatalog(service: string, definitions: readonly Definition[]):
     owned.push(
       Object.freeze(
         scopes.length > 0
-          ? { name: d.name, description: d.description, scopes: Object.freeze(scopes.slice()) }
+          ? { name: d.name, description: d.description, scopes: Object.freeze(scopes) }
           : { name: d.name, description: d.description },
       ),
     );

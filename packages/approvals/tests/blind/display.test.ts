@@ -72,7 +72,7 @@ describe("blind: escapeInvisible — the classes escaped (README 'What is displa
     for (const doc of [
       `{"amount":12345,"currency":"USD","note":"refund for order #42 (a/b) <ok> & ~!"}`,
       `{"name":"José Ñoño","city":"中文","emoji":"\u{1F600}","cyr":"абв"}`,
-      `{"a":"x  y   z","b":" lead","c":"trail "}`,
+      `{"a":"x y z","b":"lead","c":"trail"}`,
       `{"esc":"\\\\u202e is text, not an override","q":"\\"quoted\\""}`,
     ]) {
       const { canonical, display } = shown(doc);
@@ -127,12 +127,14 @@ describe("blind: escapeInvisible — the classes escaped (README 'What is displa
     ]) {
       expectEscaped(cp);
     }
-    // ambiguity: U+0020 is documented as kept; a renderer that collapses runs (HTML white-space: normal)
-    // is the app's to avoid. What is checked here is that the display keeps every run distinct.
+    // A renderer that collapses runs (HTML white-space: normal) draws five spaces as one, so a run is
+    // shown as escapes (A2); a single space between words stays a space.
     const one = shown(`{"to":"Ana Lopez"}`).display;
     const five = shown(`{"to":"Ana     Lopez"}`).display;
-    expect(five).toContain(`"Ana     Lopez"`);
-    expect(five).not.toBe(one);
+    expect(one).toBe(`{"to":"Ana Lopez"}`);
+    expect(five).toBe(`{"to":"Ana${"\\u0020".repeat(5)}Lopez"}`);
+    // A space at the edge of a value or of a name is escaped too.
+    expect(shown(`{" a":" b "}`).display).toBe(`{"\\u0020a":"\\u0020b\\u0020"}`);
     // A value padded with no-break spaces to push the real text off screen is visibly padded.
     const padded = shown(`{"to":"Ana${" ".repeat(40)}(and 500 others)"}`).display;
     expect(padded).not.toContain(" ");
@@ -147,8 +149,7 @@ describe("blind: escapeInvisible — the classes escaped (README 'What is displa
     for (const cp of [...privateUse, ...ignorable, 0x2800]) expectEscaped(cp);
   });
 
-  // known: A2 — flip to it() when fixed (U+FFFC is So, outside the escaped classes, and shows raw)
-  it.fails("blind: U+FFFC (object replacement character) is escaped", () => {
+  it("blind: U+FFFC (object replacement character) is escaped", () => {
     // ambiguity: U+FFFC is So, not one of the documented classes; it is drawn as a box by some renderers
     // and replaced by an embedded object (or nothing) by others. Stricter reading of M-5: escape it.
     expectEscaped(0xfffc);
@@ -234,7 +235,16 @@ describe("blind: the display is unambiguous (M-5: never see one thing and sign a
           evidence,
           challenge: must(statementChallenge(statement)),
         },
-        { now: T },
+        {
+          now: T,
+          expect: {
+            deployment: "mejia-prod",
+            host: "host_01",
+            proposal: "p_123",
+            capability: "crm.payments.refund",
+            jobVersion: "7",
+          },
+        },
       ),
     );
     expect(r.canonical.args).toContain("‮");
@@ -363,16 +373,14 @@ describe("blind: right-to-left letters next to digits and JSON punctuation (M-5,
   // with adjacent digits and JSON punctuation (`["א",1]` is drawn as `["1,"א]`, `{"א":1}` as `{"1:"א}`). The
   // security review's M-5 asks that a person never see one thing and sign another, so the stricter reading
   // is that the display keeps every JSON token outside string contents in its logical place.
-  // known: A1 — flip to it() when fixed (strong RTL letters are not escaped, so `{"א":1}` reorders)
-  it.fails("blind: Hebrew letters next to digits and JSON punctuation cannot reorder the shown document", () => {
+  it("blind: Hebrew letters next to digits and JSON punctuation cannot reorder the shown document", () => {
     for (const doc of [`{"א":1}`, `["א",1]`, `{"to":["אב",100,"ג"]}`, `{"סכום":500,"ל":"ב"}`]) {
       const { display } = shown(doc);
       expect(punctuationReordered(display), `display ${JSON.stringify(display)}`).toBe(false);
     }
   });
 
-  // known: A1 — flip to it() when fixed (Arabic letters and Arabic-Indic digits are not escaped)
-  it.fails("blind: Arabic letters next to Arabic-Indic or ASCII digits cannot reorder the shown document", () => {
+  it("blind: Arabic letters next to Arabic-Indic or ASCII digits cannot reorder the shown document", () => {
     for (const doc of [`["ا","١"]`, `{"ب":"٢٣"}`, `{"مبلغ":250}`, `["ا",7,"ب"]`]) {
       const { display } = shown(doc);
       expect(punctuationReordered(display), `display ${JSON.stringify(display)}`).toBe(false);

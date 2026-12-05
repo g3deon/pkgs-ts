@@ -63,6 +63,14 @@ function must<T>(r: { ok: true; value: T } | { ok: false }): T {
   return r.value;
 }
 
+const expected = {
+  deployment: statement.deployment,
+  host: statement.host,
+  proposal: statement.proposal,
+  capability: statement.capability,
+  jobVersion: statement.jobVersion,
+};
+
 const reviewRequest = (() => {
   const args = small;
   const s: Statement = {
@@ -282,7 +290,7 @@ group("statements, receipts and the review", () => {
     statementChallenge(statement);
   });
   bench("reviewApproval (statement, arguments, evidence, challenge, lifetime)", () => {
-    reviewApproval(reviewRequest, { now: 1764699890 });
+    reviewApproval(reviewRequest, { now: 1764699890, expect: expected });
   });
   const receipt = `{"keyId":"k_p1","statement":${must(statementJson(statement))},"webauthn":{"authenticatorData":"${"A".repeat(50)}","clientDataJSON":"${"A".repeat(200)}","signature":"${"A".repeat(96)}"}}`;
   bench("parseReceipt", () => {
@@ -458,14 +466,14 @@ const reviews = sized.map((s) => {
     evidence: evidence1K,
     challenge: must(statementChallenge(st)),
   };
-  must(reviewApproval(request, { now: 1764699890 }));
+  must(reviewApproval(request, { now: 1764699890, expect: expected }));
   return { label: s.label, request };
 });
 
 group("reviewApproval end to end (1 KiB evidence), by size of the arguments", () => {
   for (const r of reviews) {
     bench(`reviewApproval, args ${r.label}`, () =>
-      do_not_optimize(reviewApproval(r.request, { now: 1764699890 })),
+      do_not_optimize(reviewApproval(r.request, { now: 1764699890, expect: expected })),
     );
   }
 });

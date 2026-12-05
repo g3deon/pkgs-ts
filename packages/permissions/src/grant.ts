@@ -93,16 +93,19 @@ export function buildGrant(
     if (present) return problem("invalid_grant", reasons.resourcesNotAllowed, -1, text);
     return { perm, resources: NO_RESOURCES, deny };
   }
-  if (resources.length === 0) return problem("invalid_grant", reasons.noResources, -1, text);
-  if (resources.length > limits.maxResources) {
+  // The list is read once, into a copy that is then checked and stored: a list whose reads change (a
+  // getter, a Proxy) cannot pass the check with one value and be stored with another.
+  const own = Array.from(resources);
+  if (own.length === 0) return problem("invalid_grant", reasons.noResources, -1, text);
+  if (own.length > limits.maxResources) {
     return problem("invalid_grant", reasons.tooManyResources, -1, text);
   }
-  for (let i = 0; i < resources.length; i++) {
-    if (!validResource(resources[i] as string)) {
+  for (let i = 0; i < own.length; i++) {
+    if (!validResource(own[i] as string)) {
       return problem("invalid_grant", reasons.invalidResource, i, text);
     }
   }
-  return { perm, resources: Object.freeze(sortCompact(resources)), deny };
+  return { perm, resources: Object.freeze(sortCompact(own)), deny };
 }
 
 /** The list of a grant that takes no resources. */

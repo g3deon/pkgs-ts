@@ -75,6 +75,15 @@ function rawChars(display: string): string[] {
 }
 
 /** A request whose statement matches its arguments and evidence, so the review accepts it. */
+// What the app knows about the action `requestFor` builds.
+const EXPECTED = {
+  deployment: "d",
+  host: "h",
+  proposal: "p",
+  capability: "c.x",
+  jobVersion: "1",
+} as const;
+
 function requestFor(args: string, now: number) {
   const hash = argsHash(args);
   if (!hash.ok) return undefined;
@@ -169,8 +178,7 @@ describe("the display (M-5) under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: A1 (bidi) — flip to it() when fixed
-  it.fails(
+  it(
     "no strong right-to-left letter or Arabic-Indic digit appears raw (A1)",
     () => {
       fc.assert(
@@ -184,8 +192,7 @@ describe("the display (M-5) under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: A2 (U+FFFC, space runs, unassigned) — flip to it() when fixed
-  it.fails(
+  it(
     "no U+FFFC, unassigned code point or run of spaces appears raw (A2)",
     () => {
       fc.assert(
@@ -207,7 +214,7 @@ describe("the display (M-5) under fuzzing", () => {
           const request = requestFor(canonical, now);
           fc.pre(request !== undefined);
           if (request === undefined) return;
-          const review = reviewApproval(request, { now });
+          const review = reviewApproval(request, { now, expect: EXPECTED });
           expect(review.ok).toBe(true);
           if (!review.ok) return;
           expect(review.value.canonical.args).toBe(canonical);
@@ -223,8 +230,7 @@ describe("the display (M-5) under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: A1 (bidi) — flip to it() when fixed
-  it.fails(
+  it(
     "reviewApproval's display holds no raw right-to-left letter (A1, end to end)",
     () => {
       const now = 1_800_000_000;
@@ -233,7 +239,7 @@ describe("the display (M-5) under fuzzing", () => {
           const request = requestFor(canonical, now);
           fc.pre(request !== undefined);
           if (request === undefined) return;
-          const review = reviewApproval(request, { now });
+          const review = reviewApproval(request, { now, expect: EXPECTED });
           expect(review.ok).toBe(true);
           if (review.ok) expect(RTL.test(review.value.display.args)).toBe(false);
         }),

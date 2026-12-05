@@ -237,8 +237,7 @@ describe("allows under fuzzing", () => {
     TIMEOUT,
   );
 
-  // known: P1 (Denied.covers fails open on a non-string) — flip to it() when fixed
-  it.fails(
+  it(
     "Denied.covers never reads a denied ID passed as a number as not denied (P1)",
     () => {
       fc.assert(

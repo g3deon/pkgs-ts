@@ -41,13 +41,22 @@ export function main(): string[] {
     challenge: must(statementChallenge(statement)),
   };
 
-  // The app's side: recompute everything from what is about to be shown, trusting nothing it was told.
+  // The app's side: what it knows about the action, from its own records and never from the request.
+  const expect = {
+    deployment: "mejia-prod",
+    host: "host_01",
+    proposal: "p_123",
+    capability: "crm.contacts.update",
+    jobVersion: "7",
+  };
+
+  // Recompute everything from what is about to be shown, trusting nothing it was told.
   const review = must(
     reviewApproval(
       { statement: sent.statement, args, evidence, challenge: sent.challenge },
       {
         now: issuedAt + 10, // in the app: Math.floor(Date.now() / 1000)
-        expect: { host: "host_01", proposal: "p_123", capability: "crm.contacts.update" },
+        expect,
       },
     ),
   );
@@ -67,7 +76,7 @@ export function main(): string[] {
   // A statement over other arguments than the ones shown is refused, not shown.
   const swapped = reviewApproval(
     { statement: sent.statement, args: `{"deleteAll":true}`, evidence, challenge: sent.challenge },
-    { now: issuedAt + 10 },
+    { now: issuedAt + 10, expect },
   );
   lines.push(swapped.ok ? "swapped: accepted" : `swapped: ${swapped.error.message}`);
   return lines;

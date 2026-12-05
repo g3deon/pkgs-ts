@@ -5,6 +5,7 @@ import { canonicalizeArgs, type JsonDocument } from "./jcs/index.js";
 import {
   argsDigest,
   evidenceHash,
+  isValidText,
   LIMITS,
   parseStatement,
   type Statement,
@@ -91,27 +92,47 @@ export interface ApprovalRequest {
   readonly challenge: Uint8Array | string;
 }
 
-/**
- * What the app itself knows about the action, never taken from the request. Each member that is set
- * must equal the statement's: a statement for another proposal, host or capability than the one the
- * person opened is refused, not shown.
- */
-export interface Expectation {
-  readonly deployment?: string | undefined;
-  readonly host?: string | undefined;
-  readonly proposal?: string | undefined;
-  readonly capability?: string | undefined;
-  readonly jobVersion?: string | undefined;
-  readonly nonce?: Uint8Array | undefined;
-  readonly issuedAt?: number | undefined;
-  readonly expiresAt?: number | undefined;
+/** What every expectation names: the action the person opened, from the app's own records. */
+export interface ExpectedAction {
+  /** The deployment this app belongs to. */
+  readonly deployment: string;
+  readonly host: string;
+  readonly proposal: string;
+  readonly capability: string;
+  readonly jobVersion: string;
 }
+
+/**
+ * Atta's binding of one issued statement: its nonce and its times, all three or none, as in Go's
+ * `Expected`. A nonce bound without the times accepts a statement whose lifetime was moved.
+ */
+export type ExpectedBinding =
+  | {
+      readonly nonce: Uint8Array;
+      readonly issuedAt: number;
+      readonly expiresAt: number;
+    }
+  | {
+      readonly nonce?: undefined;
+      readonly issuedAt?: undefined;
+      readonly expiresAt?: undefined;
+    };
+
+/**
+ * What the app itself knows about the action, never taken from the request, and required: a
+ * statement for another deployment, host, proposal, capability or job version than the one the
+ * person opened is refused, not shown, and an expectation that leaves one out (or spells it wrong)
+ * is a call the review refuses (`invalid_call`), not a licence to accept any. The binding is all or
+ * none, as Go's `Expected` has it.
+ */
+export type Expectation = ExpectedAction & ExpectedBinding;
 
 export interface ReviewOptions {
   /** The device's clock in whole Unix seconds: `Math.floor(Date.now() / 1000)`. Never a value from the request. */
   readonly now: number;
   readonly policy?: LifetimePolicy | undefined;
-  readonly expect?: Expectation | undefined;
+  /** What the app knows about the action; required, see {@link Expectation}. */
+  readonly expect: Expectation;
 }
 
 /** An approval that passed every check the app can make before a passkey is asked to sign. */
@@ -136,6 +157,60 @@ export interface ApprovalReview {
   readonly secondsLeft: number;
 }
 
+const EXPECTATION_MEMBERS: readonly string[] = [
+  "deployment",
+  "host",
+  "proposal",
+  "capability",
+  "jobVersion",
+  "nonce",
+  "issuedAt",
+  "expiresAt",
+];
+
+/**
+ * The expectation, held to what Go's `Verify` holds `want` to: the action is complete, and the
+ * binding is all or none. It also refuses a member this package does not know, which in an object a
+ * caller builds by hand is a misspelling (`capabilty`) that would otherwise leave the real member
+ * unset. The pair names the argument as Go does, never the value.
+ */
+function checkExpectation(expect: Expectation): Result<Expectation> {
+  if (typeof expect !== "object" || expect === null)
+    return fail("invalid_call", { argument: "expect" });
+  for (const name of Object.keys(expect)) {
+    if (!EXPECTATION_MEMBERS.includes(name)) return fail("invalid_call", { argument: "expect" });
+  }
+  for (const [name, argument] of [
+    ["deployment", "want.Deployment"],
+    ["host", "want.Host"],
+    ["proposal", "want.Proposal"],
+    ["capability", "want.Capability"],
+    ["jobVersion", "want.JobVersion"],
+  ] as const) {
+    if (!isValidText(expect[name])) return fail("invalid_call", { argument });
+  }
+  const bound = [
+    expect.nonce !== undefined,
+    expect.issuedAt !== undefined,
+    expect.expiresAt !== undefined,
+  ];
+  if (bound.some((set) => set) && !bound.every((set) => set)) {
+    const names = ["want.Nonce", "want.IssuedAt", "want.ExpiresAt"];
+    return fail("invalid_call", { argument: names[bound.indexOf(false)] as string });
+  }
+  if (expect.nonce !== undefined && !(expect.nonce instanceof Uint8Array)) {
+    return fail("invalid_call", { argument: "want.Nonce" });
+  }
+  for (const [time, argument] of [
+    [expect.issuedAt, "want.IssuedAt"],
+    [expect.expiresAt, "want.ExpiresAt"],
+  ] as const) {
+    if (time !== undefined && !Number.isSafeInteger(time))
+      return fail("invalid_call", { argument });
+  }
+  return ok(expect);
+}
+
 function mismatch(field: string): Result<never> {
   return fail("mismatch", { field });
 }
@@ -151,13 +226,16 @@ function mismatch(field: string): Result<never> {
  *
  * The checks run in the order the Go verifier's do, the first failure being returned:
  *
- * 1. the policy and the clock are valid (`invalid_config`, `invalid_call`);
+ * 1. the policy, the clock and the expectation are valid (`invalid_config`, `invalid_call`): the
+ *    expectation names the deployment, host, proposal, capability and job version, each valid text,
+ *    and has its nonce, `issuedAt` and `expiresAt` all set or all unset, naming the first unset one
+ *    as Go does (`want.Nonce`, `want.IssuedAt`, `want.ExpiresAt`);
  * 2. the arguments are acceptable (`invalid_args`);
  * 3. the statement parses (`malformed`);
  * 4. its suite is `webauthn-es256` (`unsupported_suite`);
  * 5. it matches, field by field in this order: deployment, host, proposal, capability, jobVersion
- *    (each only when `expect` sets it), argsHash and evidenceHash (always, against what was
- *    displayed), then nonce, issuedAt and expiresAt (only when set) (`mismatch`, pair `field`);
+ *    (against `expect`), argsHash and evidenceHash (against what was displayed), then nonce,
+ *    issuedAt and expiresAt (only when the binding is set) (`mismatch`, pair `field`);
  * 6. the time: `expiresAt` after `issuedAt` (else `malformed`), `issuedAt` no later than `now` plus the
  *    skew (`not_yet_valid`), `now` before `expiresAt` (`expired`), a lifetime within the maximum
  *    (`ttl_too_long`);
@@ -175,6 +253,9 @@ export function reviewApproval(
     return fail("invalid_call", { argument: "now" });
   }
 
+  const want = checkExpectation(options.expect);
+  if (!want.ok) return want;
+
   const args = canonicalizeArgs(request.args, LIMITS.maxArgsBytes);
   if (!args.ok) return args;
   const argsDigestBytes = argsDigest(args.value);
@@ -184,18 +265,17 @@ export function reviewApproval(
   const s = parsed.value;
   if (s.suite !== SUITE_WEBAUTHN_ES256) return fail("unsupported_suite");
 
-  const want = options.expect ?? {};
   const checks: readonly (readonly [string, boolean])[] = [
-    ["deployment", want.deployment === undefined || s.deployment === want.deployment],
-    ["host", want.host === undefined || s.host === want.host],
-    ["proposal", want.proposal === undefined || s.proposal === want.proposal],
-    ["capability", want.capability === undefined || s.capability === want.capability],
-    ["jobVersion", want.jobVersion === undefined || s.jobVersion === want.jobVersion],
+    ["deployment", s.deployment === want.value.deployment],
+    ["host", s.host === want.value.host],
+    ["proposal", s.proposal === want.value.proposal],
+    ["capability", s.capability === want.value.capability],
+    ["jobVersion", s.jobVersion === want.value.jobVersion],
     ["argsHash", equalBytes(s.argsHash, argsDigestBytes)],
     ["evidenceHash", equalBytes(s.evidenceHash, evidenceHash(request.evidence))],
-    ["nonce", want.nonce === undefined || equalBytes(s.nonce, want.nonce)],
-    ["issuedAt", want.issuedAt === undefined || s.issuedAt === want.issuedAt],
-    ["expiresAt", want.expiresAt === undefined || s.expiresAt === want.expiresAt],
+    ["nonce", want.value.nonce === undefined || equalBytes(s.nonce, want.value.nonce)],
+    ["issuedAt", want.value.issuedAt === undefined || s.issuedAt === want.value.issuedAt],
+    ["expiresAt", want.value.expiresAt === undefined || s.expiresAt === want.value.expiresAt],
   ];
   for (const [field, matches] of checks) {
     if (!matches) return mismatch(field);
