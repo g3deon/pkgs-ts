@@ -4,3 +4,7 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 .superpowers/
+
+# Agent skills are installed, not committed: skills-lock.json pins them and `just skills` restores them.
+.agents/
+.claude/skills/

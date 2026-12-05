@@ -36,3 +36,7 @@ bench-save runs="5":
 # Bundle size of every published entry point, and the no-dependency / no-node: checks.
 bench-size:
     node scripts/bench-size.mjs
+
+# Install the agents' skills: those skills-lock.json pins, and G3deon's private ones (from g3deon/tools).
+skills:
+    g3 skills add workflow vitest
