@@ -119,7 +119,10 @@ export class Catalog {
     const name = p.text.slice(p.colon + 1, p.scopeDot === 0 ? p.text.length : p.scopeDot);
     const at = d.index.get(name);
     if (at === undefined) return reasons.unknownPermission;
-    const scopes = (d.definitions[at] as Definition).scopes ?? [];
+    // Always the definition's own list (newCatalog stores one even for none): `scopes` is never read
+    // through the prototype, where a polluted Object.prototype.scopes would give every permission
+    // scopes it does not declare.
+    const scopes = (d.definitions[at] as Definition).scopes as readonly string[];
     const scope = p.scopeDot === 0 ? "" : p.text.slice(p.scopeDot + 1);
     if (scopes.length === 0 && scope !== "") return reasons.scopeNotAllowed;
     if (scopes.length > 0 && scope === "") return reasons.scopeRequired;
@@ -205,7 +208,7 @@ const OK_VOID: Result<void> = Object.freeze({ ok: true, value: undefined });
 export const zeroCatalog: Catalog = makeCatalog(ZERO);
 
 function copyDefinition(d: Definition): Definition {
-  return d.scopes === undefined
+  return d.scopes === undefined || d.scopes.length === 0
     ? { name: d.name, description: d.description }
     : { name: d.name, description: d.description, scopes: d.scopes.slice() };
 }
@@ -299,7 +302,9 @@ export function newCatalog(service: string, definitions: readonly Definition[]):
     if (descriptionReason !== "") return catalogFault("description", i, descriptionReason, d.name);
     // Read once, into a copy that is checked and stored (a list whose reads change cannot be checked
     // as one thing and kept as another).
-    const scopes: string[] = Array.isArray(d.scopes) ? Array.from(d.scopes) : [];
+    // Only an own `scopes` counts: one inherited from a polluted Object.prototype is nobody's choice.
+    const given: unknown = Object.hasOwn(d, "scopes") ? d.scopes : undefined;
+    const scopes: string[] = Array.isArray(given) ? Array.from(given as string[]) : [];
     if (scopes.length > limits.maxScopes) {
       return catalogFault("scopes", i, reasons.tooManyScopes, d.name);
     }
@@ -312,11 +317,7 @@ export function newCatalog(service: string, definitions: readonly Definition[]):
     }
     index.set(d.name, i);
     owned.push(
-      Object.freeze(
-        scopes.length > 0
-          ? { name: d.name, description: d.description, scopes: Object.freeze(scopes) }
-          : { name: d.name, description: d.description },
-      ),
+      Object.freeze({ name: d.name, description: d.description, scopes: Object.freeze(scopes) }),
     );
   }
   return ok(makeCatalog({ service, definitions: Object.freeze(owned), index }));

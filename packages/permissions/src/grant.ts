@@ -1,5 +1,6 @@
 import { construct, opened, refuseConstruction } from "./brand.js";
 import { type ErrorKind, ok, type Pair, PermissionsError, type Result, reasons } from "./errors.js";
+import { detach } from "./intern.js";
 import { limits } from "./limits.js";
 import {
   inspectSymbol,
@@ -105,7 +106,9 @@ export function buildGrant(
       return problem("invalid_grant", reasons.invalidResource, i, text);
     }
   }
-  return { perm, resources: Object.freeze(sortCompact(own)), deny };
+  // Each ID is detached from the document it was cut out of, which it would otherwise keep alive (up
+  // to 1 MiB) for as long as the set lives.
+  return { perm, resources: Object.freeze(sortCompact(own.map(detach))), deny };
 }
 
 /** The list of a grant that takes no resources. */
