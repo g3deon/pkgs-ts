@@ -1,6 +1,7 @@
 import { encodeBase64Url } from "./bytes.js";
 import { fail, ok, type Result } from "./errors.js";
 import { type JsonDocument, parse, type Value } from "./jcs/index.js";
+import { redactAssertion, redactProof, redactReceipt } from "./print.js";
 import {
   bytesOf,
   FACTOR_OTP,
@@ -154,16 +155,18 @@ function readReceipt(doc: JsonDocument, proofsPending: boolean): Result<Receipt>
   if (!pending && (given.length !== types.length || given.some((p, i) => p.type !== types[i]))) {
     return malformed("receipt", "Factors disagree");
   }
-  return ok({
-    statement: statement.value,
-    keyId: keyId.value,
-    webauthn: {
-      authenticatorData: authData.bytes,
-      clientDataJSON: clientData.bytes,
-      signature: sig.bytes,
-    },
-    ...(proofs === undefined ? {} : { factors: proofs }),
-  });
+  return ok(
+    redactReceipt({
+      statement: statement.value,
+      keyId: keyId.value,
+      webauthn: redactAssertion({
+        authenticatorData: authData.bytes,
+        clientDataJSON: clientData.bytes,
+        signature: sig.bytes,
+      }),
+      ...(proofs === undefined ? {} : { factors: proofs }),
+    }),
+  );
 }
 
 /** A receipt's `factors`: 1 to 4 objects of exactly `proof` and `type`, else undefined. */
@@ -181,7 +184,7 @@ function proofsOf(value: Value): FactorProof[] | undefined {
     );
     const { type } = m.members;
     if ("reason" in proof || type.kind !== "string" || type.value !== FACTOR_OTP) return undefined;
-    out.push({ type: type.value, proof: proof.bytes });
+    out.push(redactProof({ type: type.value, proof: proof.bytes }));
   }
   return out;
 }

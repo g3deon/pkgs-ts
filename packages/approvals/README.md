@@ -461,6 +461,21 @@ failed factor check (91919), a manifest) are not defined here.
   megabytes, hash with Web Crypto instead: `SHA-256(tag ‖ evidence)` with `TAGS.evidence` gives the same
   bytes (a test shows it).
 - **An error never carries your data**, so it is safe to log.
+- **What the package returns prints redacted; the wire is untouched** (decided by the founder on
+  2026-12-05, the counterpart of Go's `print.go`). A statement, a receipt, its assertion, a factor
+  proof, a review (and its `canonical` and `display` objects) and checked client data print their type,
+  the names of the action, the factor types and the times, and the length of every byte field or
+  private text, never its bytes:
+  `approvals.Statement{suite: "webauthn-es256", deployment: "mejia-prod", ..., nonce: 16 bytes,
+  issuedAt: 2025-12-02T18:24:40Z, expiresAt: 2025-12-02T18:26:40Z}`. This covers `util.inspect` and
+  `console.log` in Node and Bun (and `Bun.inspect`), through `Symbol.for("nodejs.util.inspect.custom")`,
+  and `String(x)` and template literals, through `toString`. Both are own, non-enumerable and
+  unchangeable members; nothing enumerable changes and there is no `toJSON`, so `JSON.stringify`,
+  `structuredClone`, `statementJson`, `statementBytes`, the challenge and every vector are byte for byte
+  what they were (tests and a fast-check property hold it). `JSON.stringify` of a value still writes its
+  bytes: that is the wire, not a log line. A copy (`{ ...statement }`) is a plain object again, an object
+  you build yourself was never marked, and a browser's developer tools show an object's members
+  whatever it defines, so do not log these values in the browser.
 
 ## Compatibility with the Go twin
 

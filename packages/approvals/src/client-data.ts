@@ -2,6 +2,7 @@ import { encodeBase64Url } from "./bytes.js";
 import { fail, ok, type Result } from "./errors.js";
 import { foldName } from "./jcs/fold.js";
 import { lookup, parse } from "./jcs/index.js";
+import { redactClientData } from "./print.js";
 
 /**
  * The client data of an assertion, the JSON the browser wrote and the authenticator signed (the
@@ -103,7 +104,9 @@ export function checkClientData(
   // topOrigin is checked first so that a client data carrying both reports topOrigin, as Go does.
   if (lookup(c, "topOrigin") !== undefined) return refuse("topOrigin");
   if (crossOrigin?.kind === "bool" && crossOrigin.value) return refuse("crossOrigin");
-  return ok({ type: type.value, challenge: challenge.value, origin: origin.value });
+  return ok(
+    redactClientData({ type: type.value, challenge: challenge.value, origin: origin.value }),
+  );
 }
 
 /** Text equality that does not stop at the first difference: the text is a challenge. */

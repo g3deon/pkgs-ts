@@ -2,6 +2,7 @@ import { decodeBase64Url, equalBytes } from "./bytes.js";
 import { escapeInvisible } from "./display.js";
 import { fail, ok, type Result } from "./errors.js";
 import { canonicalizeArgs, type JsonDocument } from "./jcs/index.js";
+import { redactReview } from "./print.js";
 import {
   argsDigest,
   copyList,
@@ -393,12 +394,14 @@ export function reviewApproval(
   if (s.expiresAt - s.issuedAt > policy.value.maxTtlSeconds) return fail("ttl_too_long");
 
   const { json, challenge } = recomputed.value;
-  return ok({
-    statement: s,
-    challenge,
-    canonical: { statement: json, args: args.value },
-    display: { statement: escapeInvisible(json), args: escapeInvisible(args.value) },
-    lifetimeSeconds: s.expiresAt - s.issuedAt,
-    secondsLeft: s.expiresAt - now,
-  });
+  return ok(
+    redactReview({
+      statement: s,
+      challenge,
+      canonical: { statement: json, args: args.value },
+      display: { statement: escapeInvisible(json), args: escapeInvisible(args.value) },
+      lifetimeSeconds: s.expiresAt - s.issuedAt,
+      secondsLeft: s.expiresAt - now,
+    }),
+  );
 }

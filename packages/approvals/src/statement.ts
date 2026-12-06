@@ -2,6 +2,7 @@ import { decodeBase64Url, encodeBase64Url, isZero, utf8 } from "./bytes.js";
 import { fail, ok, type Result } from "./errors.js";
 import type { Value } from "./jcs/index.js";
 import { canonicalizeArgs, type JsonDocument, parse } from "./jcs/index.js";
+import { redactStatement } from "./print.js";
 import { sha256 } from "./sha256.js";
 
 /**
@@ -451,21 +452,23 @@ export function readStatement(root: Value): Result<Statement> {
   if (m.issuedAt.value < 0) return malformed("statement", "Time out of range");
   if (m.expiresAt.kind !== "integer") return malformed("statement", "Not an integer");
   if (m.expiresAt.value < 0) return malformed("statement", "Time out of range");
-  return ok({
-    suite: suite.text,
-    deployment: deployment.text,
-    host: host.text,
-    proposal: proposal.text,
-    capability: capability.text,
-    argsHash: argsHash.bytes,
-    evidenceHash: evidenceHash.bytes,
-    jobVersion: jobVersion.text,
-    // Only a statement that has the member gets the field, so a v1 statement reads as before.
-    ...(factors === undefined ? {} : { factors }),
-    nonce: nonce.bytes,
-    issuedAt: m.issuedAt.value,
-    expiresAt: m.expiresAt.value,
-  });
+  return ok(
+    redactStatement({
+      suite: suite.text,
+      deployment: deployment.text,
+      host: host.text,
+      proposal: proposal.text,
+      capability: capability.text,
+      argsHash: argsHash.bytes,
+      evidenceHash: evidenceHash.bytes,
+      jobVersion: jobVersion.text,
+      // Only a statement that has the member gets the field, so a v1 statement reads as before.
+      ...(factors === undefined ? {} : { factors }),
+      nonce: nonce.bytes,
+      issuedAt: m.issuedAt.value,
+      expiresAt: m.expiresAt.value,
+    }),
+  );
 }
 
 /** A statement's `factors` member: an array of text that is a valid list, else undefined. */
