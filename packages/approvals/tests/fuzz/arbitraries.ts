@@ -594,7 +594,7 @@ export const clientDataNameArb: fc.Arbitrary<string> = fc
           out = out.toUpperCase();
           break;
         case 1:
-          out = out.replace(/s/, "ſ").replace(/k/i, "K");
+          out = out.replace(/s/, "\u017f").replace(/k/i, "\u212a");
           break;
         case 2:
           out = insert("_");
@@ -603,7 +603,7 @@ export const clientDataNameArb: fc.Arbitrary<string> = fc
           out = insert("-");
           break;
         case 4:
-          out = insert(["", " ", ".", "2", "​", "ı", "İ"][seed % 7] as string);
+          out = insert(["", " ", ".", "2", "\u200b", "\u0131", "\u0130"][seed % 7] as string);
           break;
         case 5:
           out = out.charAt(0).toUpperCase() + out.slice(1);

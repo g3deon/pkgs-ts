@@ -534,7 +534,7 @@ func (g *gen) statementCases() []statementCase {
 			s.Suite = approvals.SuiteWebAuthnES256Factors
 			s.Factors = [][]string{
 				{"otp", "otp"}, {"OTP"}, {"sms"}, {""}, {"otp", "otp", "otp", "otp", "otp"}, {"otp", "sms"},
-				{"a", "otp"}, {"otp "}, {"ötp"},
+				{"a", "otp"}, {"otp "}, {"\u00f6tp"},
 			}[g.n(9)]
 		},
 		func(s *approvals.Statement) { s.Suite, s.Factors = "webauthn-es512", []string{"sms"} }, // suite first
@@ -1012,11 +1012,11 @@ func (g *gen) clientDataCases() []clientCase {
 	// encoding/json/v2 drops them, and near misses that stay unknown members.
 	for _, name := range []string{
 		"Type", "TYPE", "tYpE", "Challenge", "CHALLENGE", "Origin", "ORIGIN", "CrossOrigin", "crossorigin",
-		"CROSSORIGIN", "TopOrigin", "toporigin", "TOPORIGIN", "croſsOrigin", "croſſOrigin",
-		"orıgin", "orİgin", "cross_origin", "cross-origin", "Cross_Origin", "top-origin", "TOP_ORIGIN",
+		"CROSSORIGIN", "TopOrigin", "toporigin", "TOPORIGIN", "cro\u017fsOrigin", "cro\u017f\u017fOrigin",
+		"or\u0131gin", "or\u0130gin", "cross_origin", "cross-origin", "Cross_Origin", "top-origin", "TOP_ORIGIN",
 		"_type", "type_", "-origin", "c_h_a_l_l_e_n_g_e", "cross__origin", "_-crossOrigin-_", "t-y-p-e",
 		"crossOrigin ", " type", "cross.origin", "type2", "orig in", "_", "-", "", "__", "typ", "origins",
-		"crossOrigin​", "type", "chаllenge", "topOrigin_", "TOP-ORIGIN-", "Kype",
+		"crossOrigin\u200b", "type", "ch\u0430llenge", "topOrigin_", "TOP-ORIGIN-", "\u212aype",
 	} {
 		ch := g.randBytes(32)
 		c64 := b64.EncodeToString(ch)

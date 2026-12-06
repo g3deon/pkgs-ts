@@ -50,10 +50,10 @@ describe("checkClientData: a member that folds to a known name", () => {
 
   it("folds as Unicode simple folding does, not only ASCII", () => {
     // U+017F LATIN SMALL LETTER LONG S folds with s.
-    expect(check(member("croſsOrigin"))).toBe("clientData");
+    expect(check(member("cro\u017fsOrigin"))).toBe("clientData");
     // U+0130 and U+0131 have no simple folding to i, so they stay unknown members.
-    expect(check(member("orıgin"))).toBe("ok");
-    expect(check(member("orİgin"))).toBe("ok");
+    expect(check(member("or\u0131gin"))).toBe("ok");
+    expect(check(member("or\u0130gin"))).toBe("ok");
   });
 
   it("drops underscores and dashes before the comparison", () => {
