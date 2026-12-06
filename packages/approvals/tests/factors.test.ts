@@ -669,3 +669,45 @@ describe("expect.factors, types only and fail-closed", () => {
     expect(failure(review(action))).toBe("91903 The approval is for another action field=factors");
   });
 });
+
+// Decided by the founder on 2026-12-05: the review compares the challenge first.
+describe("the factor comparison, after the challenge", () => {
+  const args = `{"contactId":"c_42"}`;
+  const evidence = text("evidence");
+  const action = {
+    deployment: "mejia-prod",
+    host: "host_01",
+    proposal: "p_123",
+    capability: "crm.contacts.update",
+    jobVersion: "7",
+  };
+  const s = {
+    ...factorStatement(),
+    argsHash: must(argsHash(args)),
+    evidenceHash: evidenceHash(evidence),
+  };
+  const review = (expect: Record<string, unknown>, challenge: Uint8Array) =>
+    reviewApproval(
+      { statement: must(statementJson(s)), args, evidence, challenge },
+      { now: 1764699900, expect: expect as never },
+    );
+  const wrong = new Uint8Array(32).fill(4);
+
+  it("reports a wrong challenge before an undeclared or a declared factor", () => {
+    expect(failure(review(action, wrong))).toBe(
+      "91903 The approval is for another action field=challenge",
+    );
+    expect(failure(review({ ...action, factors: ["otp"], factorsConfirmed: true }, wrong))).toBe(
+      "91903 The approval is for another action field=challenge",
+    );
+    expect(failure(review(action, must(statementChallenge(s))))).toBe(
+      "91903 The approval is for another action field=factors",
+    );
+  });
+
+  it("still judges the ceremony gate, in step 1, before the challenge", () => {
+    expect(failure(review({ ...action, factors: ["otp"] }, wrong))).toBe(
+      "91916 Invalid call to approvals argument=expect.factorsConfirmed",
+    );
+  });
+});

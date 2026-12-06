@@ -262,3 +262,11 @@ changes, not blind-test failures: the earlier assertions matched the design they
   (`WITH_OTP`, and the bound one of "factors are compared before the nonce binding") now carries
   `factorsConfirmed: true`, which an app passes only once its server has confirmed the code. Without
   it every such review is `invalid_call` `expect.factorsConfirmed`. No assertion changed.
+- **The review compares the challenge first.** In `review.test.ts` › "the order of the checks", "time
+  failures come after field mismatches and before the challenge check" became "the challenge is
+  compared before field mismatches and time failures", and "expiresAt not after issuedAt is
+  malformed, before the challenge is compared" now gives the challenge over the edited bytes (and
+  checks that the old challenge is `mismatch` `challenge`). In `factors.test.ts`, "factors are
+  compared before the time checks and the challenge" became "the challenge is compared before
+  factors, and factors before the time checks". The parse-order tests are unchanged: `parseStatement`
+  and `parseReceipt` keep Go's order.

@@ -231,7 +231,7 @@ factors disagree`, for the two known suites), then the rest, as Go's `ParseRecei
 | `escapeInvisible(text: string): string` | Escapes every character a person cannot see or a renderer moves (controls, format, blanks, unassigned, right-to-left blocks), and a space it may drop, as JSON escapes |
 
 `reviewApproval` takes what Atta sent (`statement`, `args`, `evidence`, `challenge`) and the device's
-clock, and returns the first failure of these checks, in the order the Go verifier makes its own:
+clock, and returns the first failure of these checks, in this order:
 
 1. the policy, the clock and the expectation are valid (`invalid_config`, `invalid_call`): the
    expectation names the deployment, host, proposal, capability and job version, the evidence is a
@@ -242,14 +242,23 @@ clock, and returns the first failure of these checks, in the order the Go verifi
 2. the arguments are acceptable (`invalid_args`);
 3. the statement parses (`malformed`);
 4. its suite is `webauthn-es256` or `webauthn-es256+factors` (`unsupported_suite`);
-5. it matches, field by field: deployment, host, proposal, capability, job version (against
+5. the challenge recomputed from the statement equals the one received (`mismatch`, `field=challenge`);
+6. it matches, field by field: deployment, host, proposal, capability, job version (against
    `options.expect`), arguments hash and evidence hash (against the arguments and the evidence about to
    be displayed), factors (against `options.expect.factors`), then nonce, issue time and expiry (when
    the binding is set) (`mismatch`, pair `field`);
-6. the time: expiry after issue time, issue time no later than the clock plus the skew
-   (`not_yet_valid`), the clock before the expiry (`expired`), a lifetime within the maximum
-   (`ttl_too_long`);
-7. the challenge recomputed from the statement equals the one received (`mismatch`, `field=challenge`).
+7. the time: expiry after issue time (else `malformed`), issue time no later than the clock plus the
+   skew (`not_yet_valid`), the clock before the expiry (`expired`), a lifetime within the maximum
+   (`ttl_too_long`).
+
+The challenge is compared first, right after the suite (decided by the founder on 2026-12-05), in the
+spirit of Go 564, where `Verify` checks the signature before it reveals anything about a guessed
+action. The review has no signature to check (the passkey signs after it), and the challenge is what
+binds Atta's request to the statement, so a request without the right challenge learns nothing about
+the fields, the binding or the times. The challenge is recomputed without the lifetime rule, as Go's
+`Statement.challenge` is, so a statement whose expiry is not after its issue time reaches step 7. The
+other steps keep the Go verifier's order, and this is only the app's review order: `parseStatement`
+and `parseReceipt` read in exactly Go's order.
 
 `options.expect` is required: it is what the app itself knows about the action (the deployment, host,
 proposal, capability and job version of the one the person opened), never taken from the request, and a

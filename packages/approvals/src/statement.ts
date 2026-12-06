@@ -210,7 +210,7 @@ function factorsOf(s: Statement): readonly string[] | undefined {
  * `invalid_call` naming it as Go does ("Statement.Host"), a zero hash (a field never filled) among
  * them. On success it gives the factors it judged, the ones to write.
  */
-function validate(s: Statement): Result<readonly string[]> {
+function validate(s: Statement, lifetime = true): Result<readonly string[]> {
   if (typeof s !== "object" || s === null) return invalid("Statement");
   if (s.suite !== SUITE_WEBAUTHN_ES256 && s.suite !== SUITE_WEBAUTHN_ES256_FACTORS) {
     return fail("unsupported_suite");
@@ -247,8 +247,35 @@ function validate(s: Statement): Result<readonly string[]> {
   }
   if (!validTime(s.issuedAt)) return invalid("Statement.IssuedAt");
   if (!validTime(s.expiresAt)) return invalid("Statement.ExpiresAt");
-  if (s.expiresAt <= s.issuedAt) return invalid("Statement.ExpiresAt");
+  if (lifetime && s.expiresAt <= s.issuedAt) return invalid("Statement.ExpiresAt");
   return ok(factors);
+}
+
+/** {@link statementJson}'s text for the statement validate judged, and the factors it judged. */
+function writeStatement(s: Statement, factorList: readonly string[]): string {
+  const factors =
+    factorList.length === 0 ? "" : `"factors":[${factorList.map((f) => `"${f}"`).join(",")}],`;
+  return (
+    `{"argsHash":"${encodeBase64Url(s.argsHash)}","capability":"${s.capability}",` +
+    `"deployment":"${s.deployment}","evidenceHash":"${encodeBase64Url(s.evidenceHash)}",` +
+    `"expiresAt":${s.expiresAt},${factors}"host":"${s.host}","issuedAt":${s.issuedAt},` +
+    `"jobVersion":"${s.jobVersion}","nonce":"${encodeBase64Url(s.nonce)}",` +
+    `"proposal":"${s.proposal}","suite":"${s.suite}","type":"${STATEMENT_TYPE}"}`
+  );
+}
+
+/**
+ * The canonical text and the challenge of a statement under every rule of {@link statementJson} but
+ * the lifetime's (`expiresAt` after `issuedAt`), as Go's `Statement.challenge` skips it: the review
+ * compares the challenge before the time checks, which judge the lifetime themselves. Internal.
+ */
+export function reviewedStatement(
+  s: Statement,
+): Result<{ readonly json: string; readonly challenge: Uint8Array }> {
+  const valid = validate(s, false);
+  if (!valid.ok) return valid;
+  const json = writeStatement(s, valid.value);
+  return ok({ json, challenge: sha256(TAG_APPROVAL, utf8(json)) });
 }
 
 /**
@@ -268,15 +295,7 @@ function validate(s: Statement): Result<readonly string[]> {
 export function statementJson(s: Statement): Result<string> {
   const valid = validate(s);
   if (!valid.ok) return valid;
-  const factors =
-    valid.value.length === 0 ? "" : `"factors":[${valid.value.map((f) => `"${f}"`).join(",")}],`;
-  return ok(
-    `{"argsHash":"${encodeBase64Url(s.argsHash)}","capability":"${s.capability}",` +
-      `"deployment":"${s.deployment}","evidenceHash":"${encodeBase64Url(s.evidenceHash)}",` +
-      `"expiresAt":${s.expiresAt},${factors}"host":"${s.host}","issuedAt":${s.issuedAt},` +
-      `"jobVersion":"${s.jobVersion}","nonce":"${encodeBase64Url(s.nonce)}",` +
-      `"proposal":"${s.proposal}","suite":"${s.suite}","type":"${STATEMENT_TYPE}"}`,
-  );
+  return ok(writeStatement(s, valid.value));
 }
 
 /** The UTF-8 bytes of {@link statementJson} (all ASCII). */

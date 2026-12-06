@@ -2,6 +2,7 @@
 // "Security considerations": the clock is the device's) and spec/approvals-doc.go / the design's Verify
 // order of checks (the review is documented to follow it).
 
+import { createHash } from "node:crypto";
 import {
   type ApprovalReview,
   type ApprovalsErrorKind,
@@ -18,6 +19,7 @@ import {
   SUITE_WEBAUTHN_ES256,
   statementChallenge,
   statementJson,
+  TAGS,
 } from "@g3deon/approvals";
 import { canonicalize } from "@g3deon/approvals/jcs";
 import { describe, expect, it } from "vitest";
@@ -449,13 +451,23 @@ describe("blind: reviewApproval \u2014 the order of the checks (README checks 1 
     );
   });
 
-  it("blind: time failures come after field mismatches and before the challenge check", () => {
+  // Changed by the founder's decision of 2026-12-05 (the review compares the challenge first): the
+  // challenge is compared right after the suite, before every field and the time.
+  it("blind: the challenge is compared before field mismatches and time failures", () => {
     const i = issue();
     const badChallenge = new Uint8Array(32).fill(1);
-    refused(review({ doc: i.doc, challenge: badChallenge }, { now: T + 120, expect: EXPECT }), {
-      code: 91904,
-      kind: "expired",
-    });
+    refused(
+      review({ doc: i.doc, challenge: badChallenge }, { now: T + 120, expect: EXPECT }),
+      mismatch("challenge"),
+    );
+    refused(
+      review(
+        { doc: i.doc, challenge: badChallenge },
+        { now: T + 10, expect: { ...EXPECT, host: "host_02" } },
+      ),
+      mismatch("challenge"),
+    );
+    refused(review(i, { now: T + 120, expect: EXPECT }), { code: 91904, kind: "expired" });
     refused(
       review(i, { now: T + 120, expect: EXPECT }, `{"deleteAll":true}`),
       mismatch("argsHash"),
@@ -467,16 +479,26 @@ describe("blind: reviewApproval \u2014 the order of the checks (README checks 1 
     refused(review(long, { now: T, expect: EXPECT }), { code: 91906, kind: "ttl_too_long" });
   });
 
-  it("blind: expiresAt not after issuedAt is malformed, before the challenge is compared", () => {
+  it("blind: expiresAt not after issuedAt is malformed, after the challenge is compared", () => {
     const i = issue();
+    // The challenge over the edited bytes: SHA-256(tag || statement bytes), as the README gives it.
+    const over = (doc: string): Uint8Array =>
+      new Uint8Array(createHash("sha256").update(TAGS.approval).update(doc).digest());
     const same = swap(i.doc, `"expiresAt":${T + 120}`, `"expiresAt":${T}`);
-    const r = review({ doc: same, challenge: i.challenge }, { now: T - 5, expect: EXPECT });
-    refused(r, { code: 91901, kind: "malformed" });
-    const before = swap(i.doc, `"expiresAt":${T + 120}`, `"expiresAt":${T - 1}`);
-    refused(review({ doc: before, challenge: i.challenge }, { now: T - 5, expect: EXPECT }), {
+    refused(review({ doc: same, challenge: over(same) }, { now: T - 5, expect: EXPECT }), {
       code: 91901,
       kind: "malformed",
     });
+    const before = swap(i.doc, `"expiresAt":${T + 120}`, `"expiresAt":${T - 1}`);
+    refused(review({ doc: before, challenge: over(before) }, { now: T - 5, expect: EXPECT }), {
+      code: 91901,
+      kind: "malformed",
+    });
+    // With the challenge of the statement before the edit, the challenge is what is refused.
+    refused(
+      review({ doc: same, challenge: i.challenge }, { now: T - 5, expect: EXPECT }),
+      mismatch("challenge"),
+    );
   });
 });
 

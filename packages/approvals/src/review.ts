@@ -10,11 +10,10 @@ import {
   isValidText,
   LIMITS,
   parseStatement,
+  reviewedStatement,
   type Statement,
   SUITE_WEBAUTHN_ES256,
   SUITE_WEBAUTHN_ES256_FACTORS,
-  statementChallenge,
-  statementJson,
 } from "./statement.js";
 
 /** The most second factors an expectation may declare, as a statement may require. */
@@ -301,7 +300,7 @@ function mismatch(field: string): Result<never> {
  * name" and issue a challenge over "delete all contacts"; this is the check that catches it, which is
  * why it recomputes everything from the bytes it shows and trusts nothing it was told.
  *
- * The checks run in the order the Go verifier's do, the first failure being returned:
+ * The checks run in this order, the first failure being returned:
  *
  * 1. the policy, the clock and the expectation are valid (`invalid_config`, `invalid_call`): the
  *    expectation names the deployment, host, proposal, capability and job version, each valid text;
@@ -313,18 +312,23 @@ function mismatch(field: string): Result<never> {
  * 2. the arguments are acceptable (`invalid_args`);
  * 3. the statement parses (`malformed`);
  * 4. its suite is `webauthn-es256` or `webauthn-es256+factors` (`unsupported_suite`);
- * 5. it matches, field by field in this order: deployment, host, proposal, capability, jobVersion
+ * 5. the challenge recomputed from the statement equals the one received (`mismatch`, field
+ *    `challenge`, which the Go verifier never meets because it recomputes and never receives one);
+ *    it is recomputed without the lifetime rule, as Go's `Statement.challenge` is, so step 7 judges
+ *    the lifetime;
+ * 6. it matches, field by field in this order: deployment, host, proposal, capability, jobVersion
  *    (against `expect`), argsHash and evidenceHash (against what was displayed), factors (against
  *    `expect.factors`), then nonce, issuedAt and expiresAt (only when the binding is set)
  *    (`mismatch`, pair `field`);
- * 6. the time: `expiresAt` after `issuedAt` (else `malformed`), `issuedAt` no later than `now` plus the
+ * 7. the time: `expiresAt` after `issuedAt` (else `malformed`), `issuedAt` no later than `now` plus the
  *    skew (`not_yet_valid`), `now` before `expiresAt` (`expired`), a lifetime within the maximum
- *    (`ttl_too_long`);
- * 7. the challenge recomputed from the statement equals the one received (`mismatch`, field
- *    `challenge`, which the Go verifier never meets because it recomputes and never receives one).
+ *    (`ttl_too_long`).
  *
- * The Go verifier checks the passkey's signature between steps 4 and 5; there is no signature here
- * yet (the passkey signs after this review), so the order of the other steps is Go's.
+ * Steps 2 to 4 and 6 to 7 are in the Go verifier's order. The challenge comes right after the suite
+ * (decided by the founder on 2026-12-05), where Go's `Verify` checks the passkey's signature since Go
+ * 564: there is no signature here yet (the passkey signs after this review), and the challenge is
+ * what binds the request to the statement, so a sender without the right one learns nothing about a
+ * guessed action, binding or time. The order of {@link parseStatement} and `parseReceipt` stays Go's.
  */
 export function reviewApproval(
   request: ApprovalRequest,
@@ -349,6 +353,17 @@ export function reviewApproval(
   const s = parsed.value;
   if (s.suite !== SUITE_WEBAUTHN_ES256 && s.suite !== SUITE_WEBAUTHN_ES256_FACTORS) {
     return fail("unsupported_suite");
+  }
+
+  // The challenge first (decided by the founder on 2026-12-05), as Go's Verify checks the signature
+  // before it compares anything: a sender without the right challenge learns nothing about a guessed
+  // action, binding or time. It is recomputed without the lifetime rule, which step 7 judges.
+  const recomputed = reviewedStatement(s);
+  if (!recomputed.ok) return recomputed;
+  const received =
+    typeof request.challenge === "string" ? decodeBase64Url(request.challenge) : request.challenge;
+  if (!(received instanceof Uint8Array) || !equalBytes(received, recomputed.value.challenge)) {
+    return mismatch("challenge");
   }
 
   const checks: readonly (readonly [string, boolean])[] = [
@@ -377,21 +392,12 @@ export function reviewApproval(
   if (now >= s.expiresAt) return fail("expired");
   if (s.expiresAt - s.issuedAt > policy.value.maxTtlSeconds) return fail("ttl_too_long");
 
-  const challenge = statementChallenge(s);
-  if (!challenge.ok) return challenge;
-  const received =
-    typeof request.challenge === "string" ? decodeBase64Url(request.challenge) : request.challenge;
-  if (received === undefined || !equalBytes(received, challenge.value)) {
-    return mismatch("challenge");
-  }
-
-  const json = statementJson(s);
-  if (!json.ok) return json;
+  const { json, challenge } = recomputed.value;
   return ok({
     statement: s,
-    challenge: challenge.value,
-    canonical: { statement: json.value, args: args.value },
-    display: { statement: escapeInvisible(json.value), args: escapeInvisible(args.value) },
+    challenge,
+    canonical: { statement: json, args: args.value },
+    display: { statement: escapeInvisible(json), args: escapeInvisible(args.value) },
     lifetimeSeconds: s.expiresAt - s.issuedAt,
     secondsLeft: s.expiresAt - now,
   });

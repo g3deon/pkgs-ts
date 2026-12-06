@@ -745,18 +745,19 @@ describe("review factors", () => {
     );
   });
 
-  it("blind: factors are compared before the time checks and the challenge", () => {
+  // Changed by the founder's decision of 2026-12-05 (the review compares the challenge first).
+  it("blind: the challenge is compared before factors, and factors before the time checks", () => {
     expectMismatch(review(request(stmt(true)), WITHOUT, EXPIRES + 60), "factors", "expired");
     expectMismatch(review(request(stmt(true)), WITHOUT, ISSUED - 600), "factors", "not yet valid");
     expectMismatch(
       review(request(stmt(true), { challenge: new Uint8Array(32).fill(3) }), WITHOUT),
-      "factors",
-      "wrong challenge",
+      "challenge",
+      "wrong challenge, undeclared factor",
     );
     expectMismatch(
       review(request(stmt(true), { challenge: new Uint8Array(32).fill(3) }), WITH_OTP),
       "challenge",
-      "factors agree, so the challenge is next",
+      "wrong challenge, factors agree",
     );
   });
 

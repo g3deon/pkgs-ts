@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   type ApprovalRequest,
@@ -12,6 +13,7 @@ import {
   type Statement,
   statementChallenge,
   statementJson,
+  TAGS,
 } from "../src/index.js";
 import { canonical, parse } from "../src/jcs/index.js";
 import { statement, text, toHex } from "./helpers.js";
@@ -216,7 +218,10 @@ describe("reviewApproval", () => {
         '"expiresAt":1764700000',
         '"expiresAt":1764699880',
       );
-      expect(refusal({ ...req, statement: doc })).toBe(
+      // The challenge is compared first, so it is the one over these very bytes: statementChallenge
+      // refuses a lifetime that is not positive, and the review judges it with the time.
+      const challenge = createHash("sha256").update(TAGS.approval).update(doc).digest();
+      expect(refusal({ ...req, statement: doc, challenge: new Uint8Array(challenge) })).toBe(
         "91901 The approval receipt is malformed part=statement reason=Lifetime not positive",
       );
     });
@@ -283,25 +288,69 @@ describe("reviewApproval", () => {
     });
   });
 
-  it("reports the first failure in Go's order: arguments, statement, fields, time, challenge", () => {
+  // Decided by the founder on 2026-12-05: the review compares the challenge first, right after the
+  // suite, in the spirit of Go 564, so a sender that does not hold the right challenge learns nothing
+  // about a guessed action, its binding or its times.
+  it("reports the first failure in order: arguments, statement, suite, challenge, fields, time", () => {
     const wrongEverything = request(
       { host: "other", issuedAt: 0, expiresAt: 5 },
       { args: `{"x":1.5}`, challenge: new Uint8Array(32) },
     );
     expect(refusal(wrongEverything)).toContain("91917");
+    expect(refusal({ ...wrongEverything, args: ARGS })).toBe(
+      "91903 The approval is for another action field=challenge",
+    );
+    // With the right challenge, the fields come before the time.
+    const rightChallenge = request({ host: "other", issuedAt: 0, expiresAt: 5 });
+    expect(refusal(rightChallenge)).toContain("field=host");
     expect(
-      refusal(
-        { ...wrongEverything, args: ARGS },
-        { now: NOW, expect: { ...EXPECT, host: "host_01" } },
-      ),
-    ).toContain("field=host");
-    expect(
-      refusal({
-        ...wrongEverything,
-        args: ARGS,
-        statement: request({ issuedAt: 0, expiresAt: 5 }).statement,
-      }),
+      refusal(request({ issuedAt: 0, expiresAt: 5 }), { now: NOW, expect: { ...EXPECT } }),
     ).toBe("91904 The approval has expired");
+  });
+
+  it("compares the challenge before every field, the binding and the time", () => {
+    const wrong = { challenge: new Uint8Array(32).fill(9) };
+    const s = statement();
+    const challengeFirst = (
+      req: ApprovalRequest,
+      options: Parameters<typeof reviewApproval>[1] = { now: NOW, expect: EXPECT },
+    ) =>
+      expect(refusal(req, options)).toBe(
+        "91903 The approval is for another action field=challenge",
+      );
+    for (const field of ["deployment", "host", "proposal", "capability", "jobVersion"] as const) {
+      challengeFirst(request({}, wrong), { now: NOW, expect: { ...EXPECT, [field]: "other" } });
+    }
+    challengeFirst(request({}, { ...wrong, args: `{"other":1}` }));
+    challengeFirst(request({}, { ...wrong, evidence: text("other") }));
+    challengeFirst(request({}, wrong), {
+      now: NOW,
+      expect: { ...EXPECT, nonce: new Uint8Array(16), issuedAt: 1, expiresAt: 2 },
+    });
+    challengeFirst(request({}, wrong), { now: s.expiresAt + 1, expect: EXPECT });
+    challengeFirst(request({}, wrong), { now: s.issuedAt - 600, expect: EXPECT });
+    challengeFirst(request({ expiresAt: s.issuedAt + 900 }, wrong));
+    // A lifetime that is not positive is judged with the time, after the challenge.
+    const req = request();
+    const doc = (req.statement as string).replace(
+      '"expiresAt":1764700000',
+      '"expiresAt":1764699880',
+    );
+    challengeFirst({ ...req, statement: doc });
+  });
+
+  it("judges the arguments, the statement and the suite before the challenge", () => {
+    const wrong = { challenge: new Uint8Array(32).fill(9) };
+    expect(refusal(request({}, { ...wrong, args: "{" }))).toContain("91917");
+    expect(refusal(request({}, { ...wrong, statement: "{}" }))).toBe(
+      "91901 The approval receipt is malformed part=statement reason=Missing member",
+    );
+    const req = request({}, wrong);
+    const doc = (req.statement as string).replace("webauthn-es256", "webauthn-es512");
+    expect(refusal({ ...req, statement: doc })).toBe("91902 The approval suite is not supported");
+    expect(refusal(req, { now: NOW, expect: { ...EXPECT, host: "" } })).toBe(
+      "91916 Invalid call to approvals argument=want.Host",
+    );
   });
 });
 
