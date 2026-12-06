@@ -18,6 +18,7 @@ import {
   nameArb,
   OPAQUE_POOL,
   params,
+  statementArb,
   textArb,
 } from "./arbitraries.js";
 
@@ -84,12 +85,12 @@ const EXPECTED = {
   jobVersion: "1",
 } as const;
 
-function requestFor(args: string, now: number) {
+function requestFor(args: string, now: number, factors?: readonly string[]) {
   const hash = argsHash(args);
   if (!hash.ok) return undefined;
   const evidence = new Uint8Array([1, 2, 3]);
   const s: Statement = {
-    suite: "webauthn-es256",
+    suite: factors === undefined ? "webauthn-es256" : "webauthn-es256+factors",
     deployment: "d",
     host: "h",
     proposal: "p",
@@ -97,6 +98,7 @@ function requestFor(args: string, now: number) {
     argsHash: hash.value,
     evidenceHash: evidenceHash(evidence),
     jobVersion: "1",
+    ...(factors === undefined ? {} : { factors }),
     nonce: new Uint8Array(16).fill(9),
     issuedAt: now - 10,
     expiresAt: now + 60,
@@ -242,6 +244,98 @@ describe("the display (M-5) under fuzzing", () => {
           const review = reviewApproval(request, { now, expect: EXPECTED });
           expect(review.ok).toBe(true);
           if (review.ok) expect(RTL.test(review.value.display.args)).toBe(false);
+        }),
+        params(RUNS),
+      );
+    },
+    TIMEOUT,
+  );
+});
+
+/** The same statement asking for the one second factor the spec defines. */
+const withFactors = (s: Statement): Statement => ({
+  ...s,
+  suite: "webauthn-es256+factors",
+  factors: ["otp"],
+});
+
+/** The display of a statement, as reviewApproval shows it. */
+function shown(s: Statement): string {
+  const json = statementJson(s);
+  if (!json.ok)
+    throw new Error(`statementJson refused a generated statement: ${json.error.message}`);
+  return escapeInvisible(json.value);
+}
+
+// Hard gate for the second factors (DEVOPS-575): what a person sees must say which factors the
+// approval asks for, so two statements that differ only there never look the same.
+describe("the display (M-5) shows the second factors", () => {
+  it(
+    "two statements that differ only in factors never share a display",
+    () => {
+      fc.assert(
+        fc.property(statementArb, (s) => {
+          const plain = shown(s);
+          const factored = shown(withFactors(s));
+          expect(factored).not.toBe(plain);
+          expect(factored).toContain(`"factors":["otp"]`);
+          expect(plain).not.toContain(`"factors"`);
+          // The factors member and the suite are the only difference.
+          expect(
+            factored
+              .replace(`"factors":["otp"],`, "")
+              .replace(`"suite":"webauthn-es256+factors"`, `"suite":"webauthn-es256"`),
+          ).toBe(plain);
+        }),
+        params(RUNS),
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "reviewApproval shows the factors, and refuses a statement whose factors the app did not declare",
+    () => {
+      const now = 1_800_000_000;
+      fc.assert(
+        fc.property(canonicalArb, (canonical) => {
+          const plain = requestFor(canonical, now);
+          const factored = requestFor(canonical, now, ["otp"]);
+          fc.pre(plain !== undefined && factored !== undefined);
+          if (plain === undefined || factored === undefined) return;
+          const a = reviewApproval(plain, { now, expect: EXPECTED });
+          const b = reviewApproval(factored, { now, expect: { ...EXPECTED, factors: ["otp"] } });
+          expect(a.ok && b.ok).toBe(true);
+          if (!a.ok || !b.ok) return;
+          expect(b.value.display.statement).not.toBe(a.value.display.statement);
+          expect(b.value.display.statement).toContain(`"factors":["otp"]`);
+          expect(b.value.display.args).toBe(a.value.display.args);
+          // Neither can pass for the other: the app's declaration decides.
+          const sneaked = reviewApproval(factored, { now, expect: EXPECTED });
+          const dropped = reviewApproval(plain, { now, expect: { ...EXPECTED, factors: ["otp"] } });
+          expect(!sneaked.ok && sneaked.error.message).toBe(
+            "91903 The approval is for another action field=factors",
+          );
+          expect(!dropped.ok && dropped.error.message).toBe(
+            "91903 The approval is for another action field=factors",
+          );
+        }),
+        params(Math.max(100, Math.floor(RUNS / 2))),
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "canonical documents whose factors lists differ never share a display",
+    () => {
+      const listArb = fc.array(textArb, { maxLength: 4 });
+      fc.assert(
+        fc.property(listArb, listArb, valueArb, (x, y, rest) => {
+          const a = jcs.canonicalize(JSON.stringify({ factors: x, suite: "s", z: rest }), MAX);
+          const b = jcs.canonicalize(JSON.stringify({ factors: y, suite: "s", z: rest }), MAX);
+          fc.pre(a.ok && b.ok && a.value !== b.value);
+          if (a.ok && b.ok) expect(escapeInvisible(a.value)).not.toBe(escapeInvisible(b.value));
         }),
         params(RUNS),
       );

@@ -3,9 +3,11 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   argsHash,
+  buildReceipt,
   type Expectation,
   evidenceHash,
   jcs,
+  parseReceipt,
   parseStatement,
   reviewApproval,
   type Statement,
@@ -15,7 +17,9 @@ import {
   TAGS,
 } from "../../src/index.js";
 import {
+  anyStatementArb,
   badIdentifierArb,
+  factorListArb,
   fuzzRuns,
   fuzzTimeout,
   identifierArb,
@@ -353,6 +357,108 @@ describe("statements under fuzzing", () => {
           ).toBe(true);
         }),
         params(Math.min(RUNS, 200)),
+      );
+    },
+    TIMEOUT,
+  );
+});
+
+/** An assertion of lengths an authenticator produces; the receipt does not verify it. */
+const assertionArb = fc.record({
+  authenticatorData: fc.uint8Array({ minLength: 37, maxLength: 64 }),
+  clientDataJSON: fc.uint8Array({ minLength: 1, maxLength: 64 }),
+  signature: fc.uint8Array({ minLength: 8, maxLength: 72 }),
+});
+
+/** The proof of one factor, as the calling system hands it. */
+const proofArb = fc.uint8Array({ minLength: 1, maxLength: 1024 });
+
+/** Go's rule for a statement's factors (validFactors and the suite tie): only `["otp"]` exists. */
+function factorsAccepted(suite: string, factors: unknown): boolean {
+  if (factors === undefined) return suite === "webauthn-es256";
+  if (!Array.isArray(factors)) return false;
+  if (factors.length === 0) return suite === "webauthn-es256";
+  return suite === "webauthn-es256+factors" && factors.length === 1 && factors[0] === "otp";
+}
+
+describe("second factors under fuzzing (DEVOPS-575)", () => {
+  it(
+    "a statement with or without factors reads back to itself, factors included",
+    () => {
+      fc.assert(
+        fc.property(anyStatementArb, (s) => {
+          const json = statementJson(s);
+          expect(json.ok).toBe(true);
+          if (!json.ok) return;
+          expect(json.value.includes(`"factors":["otp"],"host":`)).toBe(s.factors !== undefined);
+          const back = parseStatement(json.value);
+          expect(back.ok).toBe(true);
+          if (back.ok) sameStatement(back.value, s);
+        }),
+        params(RUNS),
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "statementJson accepts exactly the factor lists and suites Go accepts, else Statement.Factors",
+    () => {
+      fc.assert(
+        fc.property(
+          statementArb,
+          fc.constantFrom("webauthn-es256", "webauthn-es256+factors"),
+          factorListArb,
+          (s, suite, factors) => {
+            const t = { ...s, suite, factors } as unknown as Statement;
+            const got = statementJson(t);
+            expect(got.ok).toBe(factorsAccepted(suite, factors));
+            if (!got.ok) {
+              expect(got.error.kind).toBe("invalid_call");
+              expect(got.error.argument).toBe("Statement.Factors");
+            }
+          },
+        ),
+        params(RUNS),
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    "a receipt reads back to its statement and proofs, and refuses proofs that do not match",
+    () => {
+      fc.assert(
+        fc.property(
+          anyStatementArb,
+          assertionArb,
+          proofArb,
+          fc.nat(3),
+          (statement, assertion, proof, extra) => {
+            const required = statement.factors !== undefined;
+            const factors = required ? [{ type: "otp", proof }] : undefined;
+            const got = buildReceipt({ statement, keyId: "k_1", assertion, factors });
+            expect(got.ok).toBe(true);
+            if (!got.ok) return;
+            const back = parseReceipt(got.value);
+            expect(back.ok).toBe(true);
+            if (!back.ok) return;
+            sameStatement(back.value.statement, statement);
+            expect(back.value.factors?.map((f) => [f.type, hex(f.proof)])).toEqual(
+              factors?.map((f) => [f.type, hex(f.proof)]),
+            );
+            // Proofs the statement does not ask for, too many, or none for one that does.
+            const wrong = required
+              ? extra === 0
+                ? undefined
+                : Array.from({ length: extra + 1 }, () => ({ type: "otp", proof }))
+              : [{ type: "otp", proof }];
+            expect(buildReceipt({ statement, keyId: "k_1", assertion, factors: wrong }).ok).toBe(
+              false,
+            );
+          },
+        ),
+        params(Math.max(100, Math.floor(RUNS / 2))),
       );
     },
     TIMEOUT,
