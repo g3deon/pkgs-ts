@@ -1,0 +1,41 @@
+{
+  "name": "@g3deon/approvals",
+  "version": "0.1.0",
+  "description": "What a person approves with a passkey, in the browser: the strict JSON reader, the RFC 8785 canonical form (integers only), and the statement and challenge, byte for byte those of g3deon/pkgs approvals.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./jcs": {
+      "types": "./dist/jcs/index.d.ts",
+      "default": "./dist/jcs/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/g3deon/pkgs-ts.git",
+    "directory": "packages/approvals"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --exclude 'tests/fuzz/**' && vitest run tests/fuzz",
+    "fuzz": "vitest run tests/fuzz",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "tsc -p tsconfig.build.json",
+    "bench": "tsc -p tsconfig.build.json && tsc -p bench/tsconfig.json && node bench/run.ts"
+  }
+}

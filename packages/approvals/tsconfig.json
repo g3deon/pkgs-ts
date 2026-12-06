@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@g3deon/approvals": ["./src/index.ts"],
+      "@g3deon/approvals/jcs": ["./src/jcs/index.ts"]
+    }
+  },
+  "include": ["src", "tests", "examples", "vitest.config.ts"]
+}

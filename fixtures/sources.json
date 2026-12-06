@@ -1,0 +1,32 @@
+{
+  "description": "Where each shared fixture comes from. A copied fixture is the Go repository's own file, byte for byte, never edited here; a generated one is what the real Go packages answered to a deterministic corpus (scripts/gen-fixtures.sh). fixtures/README.md says how to refresh either. A test checks every sha256 below.",
+  "repository": "https://github.com/g3deon/pkgs",
+  "files": {
+    "permissions/vectors.json": {
+      "from": "permissions/vectors.json",
+      "ref": "main",
+      "commit": "c8729cce1fae61b18b49af0dd6eb935c49249968",
+      "sha256": "796df1d5ba380fe3b9c9f634cc3cb08f735c248fdb1d0fe2458d0b4c286538d2"
+    },
+    "approvals/vectors.json": {
+      "from": "tests/units/approvals/testdata/vectors.json",
+      "ref": "approvals/v0.1.0",
+      "commit": "e4388a9311f71dba4df13adc1b8bb775083771c1",
+      "sha256": "799e169df2b855a5f50bbb5760d41fc5b75fffac839e233fb869842459766164"
+    },
+    "approvals/differential.json": {
+      "generator": "tools/approvals-fixtures",
+      "ref": "approvals/v0.1.0",
+      "commit": "e4388a9311f71dba4df13adc1b8bb775083771c1",
+      "go": "go1.27.4",
+      "sha256": "c95ba8881b0ffb570ef098c33836e73f30dd0b2ebe9b5422845eea45aa8db999"
+    },
+    "permissions/differential.json": {
+      "generator": "tools/permissions-fixtures",
+      "ref": "main",
+      "commit": "c8729cce1fae61b18b49af0dd6eb935c49249968",
+      "go": "go1.27.4",
+      "sha256": "38febd1fa439aec63a7f06874f4ad320e7b774e098d84689293d7c56d2366d28"
+    }
+  }
+}
