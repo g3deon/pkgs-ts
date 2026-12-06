@@ -10,9 +10,9 @@
     },
     "approvals/vectors.json": {
       "from": "tests/units/approvals/testdata/vectors.json",
-      "ref": "feat/approvals",
-      "commit": "2a57ce5a3410f9dd0911c71fb694738e3511b121",
-      "sha256": "b7c27cfecda6126610d9b2d82c75797d7e9dcc734132925175866c82dc6d972b"
+      "ref": "approvals/v0.1.0",
+      "commit": "e4388a9311f71dba4df13adc1b8bb775083771c1",
+      "sha256": "799e169df2b855a5f50bbb5760d41fc5b75fffac839e233fb869842459766164"
     },
     "approvals/differential.json": {
       "generator": "tools/approvals-fixtures",

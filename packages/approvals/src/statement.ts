@@ -4,8 +4,28 @@ import type { Value } from "./jcs/index.js";
 import { canonicalizeArgs, type JsonDocument, parse } from "./jcs/index.js";
 import { sha256 } from "./sha256.js";
 
-/** The only suite of v1: a WebAuthn assertion, ES256 on P-256, whose challenge is {@link statementChallenge}. */
+/**
+ * The suite of a statement that requires no second factor: a WebAuthn assertion, ES256 on P-256,
+ * whose challenge is {@link statementChallenge}. Any suite other than this and
+ * {@link SUITE_WEBAUTHN_ES256_FACTORS} is refused.
+ */
 export const SUITE_WEBAUTHN_ES256 = "webauthn-es256";
+
+/**
+ * A WebAuthn assertion, ES256 on P-256, over {@link statementChallenge}, plus a proof for each second
+ * factor {@link Statement.factors} requires, which the server checks. The suite and the member are
+ * tied both ways: this suite exactly when the statement has factors.
+ */
+export const SUITE_WEBAUTHN_ES256_FACTORS = "webauthn-es256+factors";
+
+/**
+ * A one-time code sent to the person by the calling system (by email, WhatsApp or any other channel)
+ * and checked by it. This package never sends, sees or stores the code. It is the only factor type
+ * of the Go twin's closed list.
+ */
+export const FACTOR_OTP = "otp";
+
+const MAX_FACTORS = 4;
 
 /** The statement's "type" member. */
 export const STATEMENT_TYPE = "g3deon.approvals.approval";
@@ -40,8 +60,8 @@ export const LIMITS = {
 } as const;
 
 /**
- * Larger than any statement can be (eleven members, five identifiers of at most 128 bytes, two
- * hashes, a nonce), and what {@link parseStatement} lets the reader take: the Go twin reads a
+ * Larger than any statement can be (twelve members, five identifiers of at most 128 bytes, two
+ * hashes, a nonce, at most four factor types), and what {@link parseStatement} lets the reader take: the Go twin reads a
  * statement only inside a receipt of at most 16 KiB, so the bound here is this package's own.
  */
 export const MAX_STATEMENT_BYTES = 4096;
@@ -52,7 +72,10 @@ export const MAX_STATEMENT_BYTES = 4096;
  * it, and the app rebuilds it a third time from what it displays; all three get the same bytes.
  */
 export interface Statement {
-  /** {@link SUITE_WEBAUTHN_ES256}; any other is refused. */
+  /**
+   * {@link SUITE_WEBAUTHN_ES256}, or {@link SUITE_WEBAUTHN_ES256_FACTORS} for a statement with
+   * factors; any other is refused.
+   */
   readonly suite: string;
   readonly deployment: string;
   /** The ID of the Host that will execute. */
@@ -65,6 +88,14 @@ export interface Statement {
   /** {@link evidenceHash} of the evidence: 32 bytes, never all zero. */
   readonly evidenceHash: Uint8Array;
   readonly jobVersion: string;
+  /**
+   * The second factors this approval requires besides the passkey: 1 to 4 of the known types
+   * ({@link FACTOR_OTP}), sorted, each once. Left out (or empty) for none, which is what every v1
+   * statement has. Non-empty only with the suite {@link SUITE_WEBAUTHN_ES256_FACTORS}, and empty only
+   * with {@link SUITE_WEBAUTHN_ES256}. They are inside the challenge, so the person's passkey signs
+   * that the approval needs them. {@link parseStatement} sets it only when the document has it.
+   */
+  readonly factors?: readonly string[] | undefined;
   /** 16 to 64 random bytes, from Atta. */
   readonly nonce: Uint8Array;
   /** Whole Unix seconds. */
@@ -131,13 +162,60 @@ function validTime(seconds: number): boolean {
 }
 
 /**
- * The statement's rules, the ones the verifier applies, so Atta (and the app) cannot make a statement
- * Host would refuse: an unsupported suite is `unsupported_suite`; any other broken field is
- * `invalid_call` naming it as Go does ("Statement.Host"), a zero hash (a field never filled) among them.
+ * Whether a list is one a statement may carry: 1 to 4 known types, sorted, each once (Go's
+ * `validFactors`). With one known type, that is exactly `["otp"]`; the rule is written in full so a
+ * second type changes one constant.
  */
-function validate(s: Statement): Result<undefined> {
+export function isValidFactorList(factors: readonly unknown[]): boolean {
+  if (factors.length < 1 || factors.length > MAX_FACTORS) return false;
+  for (let i = 0; i < factors.length; i++) {
+    const t = factors[i];
+    if (t !== FACTOR_OTP) return false;
+    // Strings compare by UTF-16 units here and by bytes in Go: the same order for ASCII types.
+    if (i > 0 && (factors[i - 1] as string) >= t) return false;
+  }
+  return true;
+}
+
+/**
+ * A list given by a caller, read once into a copy of its own (so what is judged is what is written,
+ * whatever a getter or a Proxy does on a second read), or undefined when it is not an array.
+ */
+export function copyList(list: unknown): unknown[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const length = list.length;
+  const out: unknown[] = [];
+  for (let i = 0; i < length; i++) out.push(list[i]);
+  return out;
+}
+
+/**
+ * The statement's factors as validate judged them: none (an empty list), or the copy of a valid list.
+ * Undefined when the factors break the rule or do not agree with the suite.
+ */
+function factorsOf(s: Statement): readonly string[] | undefined {
+  const list = s.factors === undefined ? [] : copyList(s.factors);
+  if (list === undefined) return undefined;
+  // The suite and the member are tied both ways, so each meaning has one encoding.
+  if ((s.suite === SUITE_WEBAUTHN_ES256_FACTORS) !== list.length > 0) return undefined;
+  if (list.length > 0 && !isValidFactorList(list)) return undefined;
+  return list as string[];
+}
+
+/**
+ * The statement's rules, the ones the verifier applies, so Atta (and the app) cannot make a statement
+ * Host would refuse: an unsupported suite is `unsupported_suite`; factors that break their rule or
+ * disagree with the suite are `invalid_call` "Statement.Factors"; any other broken field is
+ * `invalid_call` naming it as Go does ("Statement.Host"), a zero hash (a field never filled) among
+ * them. On success it gives the factors it judged, the ones to write.
+ */
+function validate(s: Statement): Result<readonly string[]> {
   if (typeof s !== "object" || s === null) return invalid("Statement");
-  if (s.suite !== SUITE_WEBAUTHN_ES256) return fail("unsupported_suite");
+  if (s.suite !== SUITE_WEBAUTHN_ES256 && s.suite !== SUITE_WEBAUTHN_ES256_FACTORS) {
+    return fail("unsupported_suite");
+  }
+  const factors = factorsOf(s);
+  if (factors === undefined) return invalid("Statement.Factors");
   if (!isValidText(s.deployment)) return invalid("Statement.Deployment");
   if (!isValidText(s.host)) return invalid("Statement.Host");
   if (!isValidText(s.proposal)) return invalid("Statement.Proposal");
@@ -169,7 +247,7 @@ function validate(s: Statement): Result<undefined> {
   if (!validTime(s.issuedAt)) return invalid("Statement.IssuedAt");
   if (!validTime(s.expiresAt)) return invalid("Statement.ExpiresAt");
   if (s.expiresAt <= s.issuedAt) return invalid("Statement.ExpiresAt");
-  return ok(undefined);
+  return ok(factors);
 }
 
 /**
@@ -179,17 +257,22 @@ function validate(s: Statement): Result<undefined> {
  *      "expiresAt":<unix seconds>,"host":"...","issuedAt":<unix seconds>,"jobVersion":"...",
  *      "nonce":"<b64url>","proposal":"...","suite":"webauthn-es256","type":"g3deon.approvals.approval"}
  *
- * written without whitespace. Every name sorts in ASCII and every value needs no escape (the text
- * rule excludes quote, backslash and controls), so the document is written directly in canonical
- * order; the tests check it equals the canonical form of itself and the Go bytes.
+ * written without whitespace. A statement with factors has `"factors":["otp"]` between `expiresAt`
+ * and `host` and the suite `webauthn-es256+factors`; one without has no such member, so every v1
+ * statement keeps its bytes. Every name sorts in ASCII and every value needs no escape (the text
+ * rule excludes quote, backslash and controls, and a factor type is one of a closed list), so the
+ * document is written directly in canonical order; the tests check it equals the canonical form of
+ * itself and the Go bytes.
  */
 export function statementJson(s: Statement): Result<string> {
   const valid = validate(s);
   if (!valid.ok) return valid;
+  const factors =
+    valid.value.length === 0 ? "" : `"factors":[${valid.value.map((f) => `"${f}"`).join(",")}],`;
   return ok(
     `{"argsHash":"${encodeBase64Url(s.argsHash)}","capability":"${s.capability}",` +
       `"deployment":"${s.deployment}","evidenceHash":"${encodeBase64Url(s.evidenceHash)}",` +
-      `"expiresAt":${s.expiresAt},"host":"${s.host}","issuedAt":${s.issuedAt},` +
+      `"expiresAt":${s.expiresAt},${factors}"host":"${s.host}","issuedAt":${s.issuedAt},` +
       `"jobVersion":"${s.jobVersion}","nonce":"${encodeBase64Url(s.nonce)}",` +
       `"proposal":"${s.proposal}","suite":"${s.suite}","type":"${STATEMENT_TYPE}"}`,
   );
@@ -227,25 +310,36 @@ const STATEMENT_MEMBERS = [
   "type",
 ] as const;
 
+/** Present exactly when the statement requires second factors. */
+const STATEMENT_OPTIONAL = ["factors"] as const;
+
 function malformed(part: string, reason: string): Result<never> {
   return fail("malformed", { part, reason });
 }
 
 /**
- * The members of an object, by name, when it has exactly the required ones and no other. The reason
- * is the Go reader's: "Not an object", "Unknown member" (the first, in document order, takes
- * precedence) or "Missing member". The result has no prototype and only the required names, so a
- * member called `__proto__` is an unknown member and nothing else.
+ * The members of an object, by name, when it has exactly the required ones, any of the optional ones
+ * and no other. The reason is the Go reader's: "Not an object", "Unknown member" (the first, in
+ * document order, takes precedence) or "Missing member". The result has no prototype and only the
+ * known names, so a member called `__proto__` is an unknown member and nothing else.
  */
-export function membersOf<const N extends string>(
+export function membersOf<const N extends string, const O extends string = never>(
   value: Value,
   required: readonly N[],
-): { readonly members: Readonly<Record<N, Value>> } | { readonly reason: string } {
+  optional: readonly O[] = [],
+):
+  | { readonly members: Readonly<Record<N, Value>> & Readonly<Partial<Record<O, Value>>> }
+  | { readonly reason: string } {
   if (value.kind !== "object") return { reason: "Not an object" };
-  const members = Object.create(null) as Record<N, Value>;
+  const members = Object.create(null) as Record<N, Value> & Partial<Record<O, Value>>;
   for (const member of value.members) {
-    if (!(required as readonly string[]).includes(member.name)) return { reason: "Unknown member" };
-    members[member.name as N] = member.value;
+    if (
+      !(required as readonly string[]).includes(member.name) &&
+      !(optional as readonly string[]).includes(member.name)
+    ) {
+      return { reason: "Unknown member" };
+    }
+    (members as Record<string, Value>)[member.name] = member.value;
   }
   for (const name of required) {
     if (members[name] === undefined) return { reason: "Missing member" };
@@ -282,11 +376,24 @@ export function bytesOf(
  * checked to be text (an unknown suite is the verifier's `unsupported_suite`) and that `expiresAt` is
  * not yet compared with `issuedAt` (the review does, as Go's Verify does). Every refusal is `malformed`
  * with part `statement` and a reason of the closed list, or part `json` for the reader's own.
+ *
+ * The rules are read in Go's order (`ParseReceipt`'s step 4) and the first one broken is the reason
+ * given: the members ("Not an object", "Unknown member", "Missing member"); `factors`, when present,
+ * an array of 1 to 4 known, sorted, distinct types ("Invalid factors"); the text members capability,
+ * deployment, host, jobVersion, proposal and suite ("Not a string", "Invalid text"); the suite's
+ * agreement with `factors` when the suite is one of the two known ones ("Suite and factors
+ * disagree"); `type` ("Wrong type"); argsHash, evidenceHash, nonce ("Invalid base64url", "Wrong
+ * length", "Zero hash"); issuedAt and expiresAt ("Not an integer", "Time out of range").
  */
 export function readStatement(root: Value): Result<Statement> {
-  const got = membersOf(root, STATEMENT_MEMBERS);
+  const got = membersOf(root, STATEMENT_MEMBERS, STATEMENT_OPTIONAL);
   if ("reason" in got) return malformed("statement", got.reason);
   const m = got.members;
+  let factors: string[] | undefined;
+  if (m.factors !== undefined) {
+    factors = factorsValue(m.factors);
+    if (factors === undefined) return malformed("statement", "Invalid factors");
+  }
   const capability = textOf(m.capability);
   if ("reason" in capability) return malformed("statement", capability.reason);
   const deployment = textOf(m.deployment);
@@ -299,6 +406,13 @@ export function readStatement(root: Value): Result<Statement> {
   if ("reason" in proposal) return malformed("statement", proposal.reason);
   const suite = textOf(m.suite);
   if ("reason" in suite) return malformed("statement", suite.reason);
+  // The suite and the member are tied both ways; an unknown suite is the verifier's to refuse.
+  if (
+    (suite.text === SUITE_WEBAUTHN_ES256 && factors !== undefined) ||
+    (suite.text === SUITE_WEBAUTHN_ES256_FACTORS && factors === undefined)
+  ) {
+    return malformed("statement", "Suite and factors disagree");
+  }
   if (m.type.kind !== "string" || m.type.value !== STATEMENT_TYPE) {
     return malformed("statement", "Wrong type");
   }
@@ -326,10 +440,23 @@ export function readStatement(root: Value): Result<Statement> {
     argsHash: argsHash.bytes,
     evidenceHash: evidenceHash.bytes,
     jobVersion: jobVersion.text,
+    // Only a statement that has the member gets the field, so a v1 statement reads as before.
+    ...(factors === undefined ? {} : { factors }),
     nonce: nonce.bytes,
     issuedAt: m.issuedAt.value,
     expiresAt: m.expiresAt.value,
   });
+}
+
+/** A statement's `factors` member: an array of text that is a valid list, else undefined. */
+function factorsValue(value: Value): string[] | undefined {
+  if (value.kind !== "array") return undefined;
+  const out: string[] = [];
+  for (const item of value.items) {
+    if (item.kind !== "string") return undefined;
+    out.push(item.value);
+  }
+  return isValidFactorList(out) ? out : undefined;
 }
 
 /**

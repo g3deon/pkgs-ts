@@ -126,3 +126,13 @@ except two that keep the same meaning: `Object.prototype.hasOwnProperty.call(o, 
 `Object.hasOwn(o, k)` (approvals `canonical.test.ts`), and `(x as Record<string, unknown>).polluted`
 became `["polluted"]` for `noPropertyAccessFromIndexSignature` (permissions `hostile.test.ts`). No
 assertion was changed.
+
+## blind-fix for approvals/v0.1.0 (2026-12-05)
+
+One assertion changed because the Go twin's design changed under it. The test wrote it from the Go doc
+of `2a57ce5`, where `factors` was a reserved receipt member, refused as `Unknown member`. At
+`approvals/v0.1.0` (`e4388a9`, DEVOPS-575) `factors` is the receipt's list of factor proofs, and an
+empty list is `part=receipt reason=Invalid factors`. Go's own fixtures say so. In
+`receipt-client-data.test.ts` › "parseReceipt requires every member and refuses any other, factors
+included", the expected reason for `"factors":[]` is now `Invalid factors`, marked `// blind-fix`. The
+rest of the test is unchanged.

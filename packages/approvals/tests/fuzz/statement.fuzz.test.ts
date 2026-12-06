@@ -39,6 +39,7 @@ const GO_NAME: Record<Field, string> = {
   jobVersion: "JobVersion",
   argsHash: "ArgsHash",
   evidenceHash: "EvidenceHash",
+  factors: "Factors",
   nonce: "Nonce",
   issuedAt: "IssuedAt",
   expiresAt: "ExpiresAt",

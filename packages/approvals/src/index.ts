@@ -17,6 +17,7 @@ export * as jcs from "./jcs/index.js";
 export {
   type Assertion,
   buildReceipt,
+  type FactorProof,
   parseReceipt,
   RECEIPT_LIMITS,
   type Receipt,
@@ -35,6 +36,7 @@ export {
 export {
   argsHash,
   evidenceHash,
+  FACTOR_OTP,
   isValidText,
   LIMITS,
   MAX_STATEMENT_BYTES,
@@ -42,6 +44,7 @@ export {
   STATEMENT_TYPE,
   type Statement,
   SUITE_WEBAUTHN_ES256,
+  SUITE_WEBAUTHN_ES256_FACTORS,
   statementBytes,
   statementChallenge,
   statementJson,

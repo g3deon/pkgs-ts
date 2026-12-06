@@ -179,9 +179,11 @@ describe("blind: receipt (README 'Receipt and client data')", () => {
 
   it("blind: parseReceipt requires every member and refuses any other, factors included", () => {
     const doc = must(build());
+    // blind-fix (approvals/v0.1.0): "factors" stopped being reserved when the Go twin added the
+    // second factor (DEVOPS-575); an empty list is now "Invalid factors". See NOTES.md.
     refused(
       parseReceipt(`${doc.slice(0, -1)},"factors":[]}`),
-      receiptPart("receipt", "Unknown member"),
+      receiptPart("receipt", "Invalid factors"),
       "factors",
     );
     refused(

@@ -4,15 +4,21 @@ import { fail, ok, type Result } from "./errors.js";
 import { canonicalizeArgs, type JsonDocument } from "./jcs/index.js";
 import {
   argsDigest,
+  copyList,
   evidenceHash,
+  FACTOR_OTP,
   isValidText,
   LIMITS,
   parseStatement,
   type Statement,
   SUITE_WEBAUTHN_ES256,
+  SUITE_WEBAUTHN_ES256_FACTORS,
   statementChallenge,
   statementJson,
 } from "./statement.js";
+
+/** The most second factors an expectation may declare, as a statement may require. */
+const MAX_FACTORS = 4;
 
 /**
  * The bounds of the lifetime a statement may have, the Go verifier's own (Config.MaxTTL and
@@ -100,6 +106,16 @@ export interface ExpectedAction {
   readonly proposal: string;
   readonly capability: string;
   readonly jobVersion: string;
+  /**
+   * The second factors the app requires for this action, from its own policy for the capability and
+   * never from the statement or from Atta: known types ({@link FACTOR_OTP}), each once, at most 4.
+   * Left out or empty means none. The statement must require exactly these, no more and no fewer
+   * (`mismatch`, field `factors`), as Go's `Expected.Factors` has it: an app that declares none never
+   * accepts a statement that requires one, and a statement that requires none is refused by an app
+   * that declares one. The app holds no proof to check: once the review passes, the app has the
+   * person enter the code and the calling system makes the proof that goes into the receipt.
+   */
+  readonly factors?: readonly string[] | undefined;
 }
 
 /**
@@ -163,18 +179,24 @@ const EXPECTATION_MEMBERS: readonly string[] = [
   "proposal",
   "capability",
   "jobVersion",
+  "factors",
   "nonce",
   "issuedAt",
   "expiresAt",
 ];
 
+/** The expectation as the review uses it: the factors read once, sorted as a statement's are. */
+type CheckedExpectation = Expectation & { readonly factorTypes: readonly string[] };
+
 /**
- * The expectation, held to what Go's `Verify` holds `want` to: the action is complete, and the
- * binding is all or none. It also refuses a member this package does not know, which in an object a
- * caller builds by hand is a misspelling (`capabilty`) that would otherwise leave the real member
- * unset. The pair names the argument as Go does, never the value.
+ * The expectation, held to what Go's `Verify` holds `want` (and the evidence) to, in Go's order: the
+ * action is complete, the evidence is bytes, the binding is all or none, and the factors are known
+ * types, each once. It also refuses a member this package does not know, which in an object a caller
+ * builds by hand is a misspelling (`capabilty`) that would otherwise leave the real member unset. The
+ * pair names the argument as Go does, never the value. The factors are read once, into a copy, so the
+ * list compared is the list judged.
  */
-function checkExpectation(expect: Expectation): Result<Expectation> {
+function checkExpectation(expect: Expectation, evidence: unknown): Result<CheckedExpectation> {
   if (typeof expect !== "object" || expect === null)
     return fail("invalid_call", { argument: "expect" });
   for (const name of Object.keys(expect)) {
@@ -189,6 +211,8 @@ function checkExpectation(expect: Expectation): Result<Expectation> {
   ] as const) {
     if (!isValidText(expect[name])) return fail("invalid_call", { argument });
   }
+  // Go's want.Evidence: nil is a caller who forgot it; an action with no evidence passes empty bytes.
+  if (!(evidence instanceof Uint8Array)) return fail("invalid_call", { argument: "want.Evidence" });
   const bound = [
     expect.nonce !== undefined,
     expect.issuedAt !== undefined,
@@ -208,7 +232,27 @@ function checkExpectation(expect: Expectation): Result<Expectation> {
     if (time !== undefined && !Number.isSafeInteger(time))
       return fail("invalid_call", { argument });
   }
-  return ok(expect);
+  const factorTypes = declaredFactors(expect.factors);
+  if (factorTypes === undefined) return fail("invalid_call", { argument: "want.Factors" });
+  return ok({ ...expect, factorTypes });
+}
+
+/**
+ * The app's declared factors, read once and sorted as a statement's are, or undefined when the
+ * declaration is not known types, each once, at most 4 (Go's `validFactorChecks` without the Check).
+ */
+function declaredFactors(factors: unknown): readonly string[] | undefined {
+  if (factors === undefined) return [];
+  const list = copyList(factors);
+  if (list === undefined || list.length > MAX_FACTORS) return undefined;
+  for (const [i, t] of list.entries()) {
+    if (t !== FACTOR_OTP || list.indexOf(t) !== i) return undefined;
+  }
+  return (list as string[]).sort();
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((t, i) => t === b[i]);
 }
 
 function mismatch(field: string): Result<never> {
@@ -227,20 +271,25 @@ function mismatch(field: string): Result<never> {
  * The checks run in the order the Go verifier's do, the first failure being returned:
  *
  * 1. the policy, the clock and the expectation are valid (`invalid_config`, `invalid_call`): the
- *    expectation names the deployment, host, proposal, capability and job version, each valid text,
- *    and has its nonce, `issuedAt` and `expiresAt` all set or all unset, naming the first unset one
- *    as Go does (`want.Nonce`, `want.IssuedAt`, `want.ExpiresAt`);
+ *    expectation names the deployment, host, proposal, capability and job version, each valid text;
+ *    the evidence is a `Uint8Array` (`want.Evidence`); the expectation has its nonce, `issuedAt` and
+ *    `expiresAt` all set or all unset, naming the first unset one as Go does (`want.Nonce`,
+ *    `want.IssuedAt`, `want.ExpiresAt`); its factors are known types, each once (`want.Factors`);
  * 2. the arguments are acceptable (`invalid_args`);
  * 3. the statement parses (`malformed`);
- * 4. its suite is `webauthn-es256` (`unsupported_suite`);
+ * 4. its suite is `webauthn-es256` or `webauthn-es256+factors` (`unsupported_suite`);
  * 5. it matches, field by field in this order: deployment, host, proposal, capability, jobVersion
- *    (against `expect`), argsHash and evidenceHash (against what was displayed), then nonce,
- *    issuedAt and expiresAt (only when the binding is set) (`mismatch`, pair `field`);
+ *    (against `expect`), argsHash and evidenceHash (against what was displayed), factors (against
+ *    `expect.factors`), then nonce, issuedAt and expiresAt (only when the binding is set)
+ *    (`mismatch`, pair `field`);
  * 6. the time: `expiresAt` after `issuedAt` (else `malformed`), `issuedAt` no later than `now` plus the
  *    skew (`not_yet_valid`), `now` before `expiresAt` (`expired`), a lifetime within the maximum
  *    (`ttl_too_long`);
  * 7. the challenge recomputed from the statement equals the one received (`mismatch`, field
  *    `challenge`, which the Go verifier never meets because it recomputes and never receives one).
+ *
+ * The Go verifier checks the passkey's signature between steps 4 and 5; there is no signature here
+ * yet (the passkey signs after this review), so the order of the other steps is Go's.
  */
 export function reviewApproval(
   request: ApprovalRequest,
@@ -253,7 +302,7 @@ export function reviewApproval(
     return fail("invalid_call", { argument: "now" });
   }
 
-  const want = checkExpectation(options.expect);
+  const want = checkExpectation(options.expect, request.evidence);
   if (!want.ok) return want;
 
   const args = canonicalizeArgs(request.args, LIMITS.maxArgsBytes);
@@ -263,7 +312,9 @@ export function reviewApproval(
   const parsed = parseStatement(request.statement);
   if (!parsed.ok) return parsed;
   const s = parsed.value;
-  if (s.suite !== SUITE_WEBAUTHN_ES256) return fail("unsupported_suite");
+  if (s.suite !== SUITE_WEBAUTHN_ES256 && s.suite !== SUITE_WEBAUTHN_ES256_FACTORS) {
+    return fail("unsupported_suite");
+  }
 
   const checks: readonly (readonly [string, boolean])[] = [
     ["deployment", s.deployment === want.value.deployment],
@@ -273,6 +324,7 @@ export function reviewApproval(
     ["jobVersion", s.jobVersion === want.value.jobVersion],
     ["argsHash", equalBytes(s.argsHash, argsDigestBytes)],
     ["evidenceHash", equalBytes(s.evidenceHash, evidenceHash(request.evidence))],
+    ["factors", sameList(s.factors ?? [], want.value.factorTypes)],
     ["nonce", want.value.nonce === undefined || equalBytes(s.nonce, want.value.nonce)],
     ["issuedAt", want.value.issuedAt === undefined || s.issuedAt === want.value.issuedAt],
     ["expiresAt", want.value.expiresAt === undefined || s.expiresAt === want.value.expiresAt],

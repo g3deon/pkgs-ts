@@ -3,6 +3,7 @@ import {
   argsHash,
   decodeBase64Url,
   evidenceHash,
+  parseStatement,
   type Statement,
   statementBytes,
   statementChallenge,
@@ -23,6 +24,8 @@ interface Vectors {
     argsHash: string;
     evidenceHash: string;
     jobVersion: string;
+    /** Present only for a statement that requires second factors (suite webauthn-es256+factors). */
+    factors?: string[];
     nonce: string;
     issuedAt: number;
     expiresAt: number;
@@ -88,6 +91,7 @@ describe("Go vectors: statements", () => {
       nonce: decodeBase64Url(v.nonce) as Uint8Array,
       issuedAt: v.issuedAt,
       expiresAt: v.expiresAt,
+      ...(v.factors === undefined ? {} : { factors: v.factors }),
     };
     it(`statement ${i}: bytes and challenge`, () => {
       const bytes = statementBytes(statement);
@@ -99,6 +103,19 @@ describe("Go vectors: statements", () => {
       const canonical = canonicalize(v.bytes, 1 << 16);
       expect(canonical.ok && canonical.value).toBe(v.bytes);
     });
+    it(`statement ${i}: its bytes parse back to its fields`, () => {
+      const parsed = parseStatement(v.bytes);
+      expect(parsed.ok && parsed.value).toEqual(statement);
+    });
+  });
+
+  it("holds the three v1 statements and one that requires the one-time code", () => {
+    expect(vectors.statements.map((v) => [v.suite, v.factors])).toEqual([
+      ["webauthn-es256", undefined],
+      ["webauthn-es256", undefined],
+      ["webauthn-es256", undefined],
+      ["webauthn-es256+factors", ["otp"]],
+    ]);
   });
 });
 

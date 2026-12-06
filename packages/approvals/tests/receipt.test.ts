@@ -116,10 +116,12 @@ describe("parseReceipt", () => {
     expect(refusal(reordered)).toBe("ok");
   });
 
-  it("requires every member and refuses any other, factors included", () => {
+  it("requires every member but factors and refuses any other; an empty factors is invalid", () => {
     expect(refusal("{}")).toBe("receipt/Missing member");
     expect(refusal("[]")).toBe("receipt/Not an object");
-    expect(refusal(good().replace(/}$/, ',"factors":[]}'))).toBe("receipt/Unknown member");
+    // Since approvals/v0.1.0 "factors" is a known member (DEVOPS-575): 1 to 4 proofs or nothing.
+    expect(refusal(good().replace(/}$/, ',"factors":[]}'))).toBe("receipt/Invalid factors");
+    expect(refusal(good().replace(/}$/, ',"factors":[],"x":1}'))).toBe("receipt/Unknown member");
     expect(refusal(good().replace('"webauthn":{', '"webauthn":{"x":1,'))).toBe(
       "webauthn/Unknown member",
     );
