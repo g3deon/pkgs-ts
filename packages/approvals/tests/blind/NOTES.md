@@ -136,3 +136,111 @@ empty list is `part=receipt reason=Invalid factors`. Go's own fixtures say so. I
 `receipt-client-data.test.ts` › "parseReceipt requires every member and refuses any other, factors
 included", the expected reason for `"factors":[]` is now `Invalid factors`, marked `// blind-fix`. The
 rest of the test is unchanged.
+
+## factors.test.ts (approvals/v0.1.0)
+
+Blind tests of the second-factor release, written from `types/**/*.d.ts`, `README.md`,
+`spec/approvals-doc.go` and `spec/approvals-receipt-doc-comments.txt` only. 51 tests, each named
+`blind: ...`. The source is ASCII: U+017F and U+212A are written as `\u` escapes.
+
+| Group | Tests | Contract source |
+|---|---:|---|
+| statement factors: constants, `statementJson` bytes with and without factors, challenge, `invalid_call` `Statement.Factors`, `parseStatement` reasons and their order, round trips | 14 | `statement.d.ts` (`SUITE_WEBAUTHN_ES256_FACTORS`, `FACTOR_OTP`, `Statement.factors`, `statementJson`, `readStatement`); README "Statement and challenge"; Go doc "The statement", "Domain tags", "Limits", "Faults" |
+| receipt factors: `RECEIPT_LIMITS`, `buildReceipt` bytes and refusals, `parseReceipt` `factors` limits, `Invalid factors`, `Factors disagree`, order of steps 1 to 7 | 17 | `receipt.d.ts` (`parseReceipt` steps, `buildReceipt`, `FactorProof`); README "Receipt and client data"; `approvals-receipt-doc-comments.txt` (ParseReceipt order, proof rules); Go doc "The statement", "Limits" |
+| review factors: both suites, `mismatch` `factors` both ways, where factors are compared, `want.Factors`, `want.Evidence`, `unsupported_suite` first, display | 12 | `review.d.ts` (`ExpectedAction.factors`, `reviewApproval` steps 1 to 7); README "The review"; Go doc "Verify and what the caller records" (Expected.Factors, nil Evidence), "Faults" |
+| client data S2-2: case variants, `_` and `-` dropped, long s, escaped spellings, exact and unrelated names accepted, order against type/challenge/origin | 8 | `client-data.d.ts` (`checkClientData`); README "Receipt and client data"; Go doc "Faults" (ErrAssertion check list) |
+
+### Ambiguities left out (or asserted only as far as the contract goes)
+
+1. **`statementJson` order between faults.** The contract names `Statement.Factors` and the other
+   `Statement.<field>` arguments, but not which one wins when a statement has a bad factor list and
+   another bad field, nor whether an unknown suite with factors is `unsupported_suite` or
+   `Statement.Factors`. Not tested.
+2. **The fault `buildReceipt` gives.** It reads its output back with `parseReceipt`, but the contract
+   does not say whether a proof list that does not match the statement (or a proof of 0 or 1025
+   bytes, or of type `sms`) comes back as `malformed` (from the read-back) or `invalid_call`. The test
+   checks only `ok === false`.
+3. **The part of a key ID refusal.** Step 3 of `parseReceipt` lists "Not a string" and "Invalid key
+   ID" but does not name the part (the list of parts makes `receipt` likely). The test checks only
+   `kind` and `reason`.
+4. **Order inside review step 1.** README and `review.d.ts` list the policy, the clock, the
+   expectation's members, `want.Evidence`, the binding and `want.Factors` in one sentence, but do not
+   say that this is the order. Only the order between steps is tested (`want.Factors` and
+   `want.Evidence` before `invalid_args`, `malformed` and `mismatch`). Never tested: `want.Evidence`
+   against `want.Factors`, `want.Factors` against `want.Host` or `invalid_config`.
+5. **The shape of `expect.factors`.** A non-array value or non-string entries (outside the types)
+   are not tested. Whether the list must be sorted is not tested either: `review.d.ts` says "known
+   types, each once, at most 4" and no more. With one known type the question cannot come up.
+6. **The `invalid_call` message.** Go's ErrInvalidCall carries `argument, reason`, and the README's
+   table lists only `argument`. The `message` of an `invalid_call` is not asserted. Only
+   `mismatch field=factors` has its message asserted, on the model of the documented
+   `91903 The approval is for another action field=argsHash`.
+7. **Repeated proofs in a receipt.** Step 6 asks for "1 to 4 objects of exactly proof and type", a
+   known type and a proof of 1 to 1024 bytes. It does not ask for distinct types. So `[otp, otp]`
+   (and four `otp` proofs) on a one-factor statement is taken as `Factors disagree` ("in number"),
+   not `Invalid factors`. This is inferred from the absence of a distinctness rule; flagging it in
+   case the intent differs.
+8. **`null` as a `factors` value.** In the statement and in the receipt, `"factors":null` is taken
+   as present and not an array, so `Invalid factors`. The contract says "when present" and never
+   says that null counts as absent.
+9. **Client data, crossOrigin absent.** Every document in the tests carries `"crossOrigin":false`.
+   None relies on `crossOrigin` being optional, which the contract implies but never says. As a
+   result, a case variant of `crossOrigin` (or `cro\u017fsOrigin`) also case-collides with the
+   exact name in the strict reader. Both readings give `clientData`, so the result is the same.
+   Isolated cases (`cross_origin`, `-crossOrigin_`, `cro\u017fs_origin`, `top-Origin` without
+   `topOrigin`) do not collide in the reader.
+10. **Client data, exact names written with escapes.** `"type"` and `"crossOrigin"` are
+    taken as the names themselves and accepted. They are judged after unescaping, as the reader
+    judges `Duplicate name`, and the decoded name is "that name byte for byte". The contract does
+    not show this case explicitly.
+11. **Client data, unknown members accepted.** Unrelated names (`typed`, `origins`, `challenge2`,
+    `\u212aey`, `other_keys_can_be_added_here`) are taken as ignored. This follows from
+    `client-data.d.ts` calling `crossOrigin ` "an unknown member". Never tested: `topOrigin`
+    against `crossOrigin` when both fail (their relative order is not given), and a BOM followed by
+    a folded name.
+12. **Kelvin sign.** None of the five known names (`type`, `challenge`, `origin`, `crossOrigin`,
+    `topOrigin`) has a `k`, so no Kelvin-sign refusal case exists. A long s is tested in
+    `crossOrigin`, the only name with an `s`. A Kelvin sign appears only in an unrelated name that
+    must be accepted (`\u212aey`, which folds to `key`).
+13. **"Two statements that differ only in factors".** Inside a passing review this cannot exist:
+    the suite is tied to the list both ways. The display test therefore compares a factored
+    statement with a plain one, which differ in `factors` and in `suite`. A pair that differs only
+    in `factors` parses only under an unknown suite, and the review refuses that as
+    `unsupported_suite`.
+
+### Places where the sources seem to disagree
+
+- **`MAX_STATEMENT_BYTES` doc comment** (`statement.d.ts`) says "twelve members ... at most four
+  factor types". A statement with factors has thirteen members: the twelve v1 members plus
+  `factors`. The bound (4096) is still larger than any statement, so this is wording only.
+- **`ErrInvalidCall` pairs.** The Go doc gives `argument, reason`, while the README's error table
+  gives `argument` for 91916.
+- **`want.Factors` limit wording.** README step 1 and `ExpectedAction.factors` say "known types,
+  each once, at most 4", but the `reviewApproval` doc comment (step 1) says only "known types, each
+  once" and drops "at most 4".
+- **Receipt member order in examples.** The Go doc writes `{"statement":...,"keyId":...,
+  "webauthn":...}`, while `receipt.d.ts` writes `{"keyId":...,"statement":...}` with `factors`
+  first. The order does not matter for parsing, and `buildReceipt` promises RFC 8785 order, which
+  the tests assert (`factors`, `keyId`, `statement`, `webauthn`). This is presentation only.
+- **S2-2 is not in the Go spec text provided.** `spec/approvals-doc.go` lists `clientData` among
+  the ErrAssertion checks but never describes the folded-name rule. The rule comes only from the
+  README and `client-data.d.ts`, which call it "Go's S2-2".
+- **Empty list: value versus document.** For a `Statement` value, `factors: []` is allowed and
+  means "none" (`statement.d.ts`, README). In a statement document, `"factors":[]` is
+  `Invalid factors` (1 to 4 types, Go doc and receipt doc comments). This is consistent, but
+  `statementJson` and `parseStatement` treat the empty list differently, and a reader of only one
+  source could take it for a contradiction.
+
+### Triage (2026-12-05)
+
+The 51 tests were copied into the repo, and biome formatted them and sorted their imports, with no other edit. All 51 pass as
+written. None needed a `blind-fix` or an `it.fails`.
+
+- Inferences 7 and 8 (repeated proofs are `Factors disagree`, `"factors":null` is `Invalid factors` in
+  the statement and in the receipt) were sent to the live Go oracle (`tools/fuzz-oracle`), and Go gives
+  the same answers.
+- Two doc-comment slips are fixed in the source: `MAX_STATEMENT_BYTES` now says "at most thirteen
+  members", and `reviewApproval` step 1 now says "at most 4" for `want.Factors`.
+- `ErrInvalidCall`'s `reason` pair was already absent before this release and is left as it was.
+- The other points are presentation only, or the deliberate split between a `Statement` value and a
+  statement document. No change was made for them.

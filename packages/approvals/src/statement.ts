@@ -60,9 +60,10 @@ export const LIMITS = {
 } as const;
 
 /**
- * Larger than any statement can be (twelve members, five identifiers of at most 128 bytes, two
- * hashes, a nonce, at most four factor types), and what {@link parseStatement} lets the reader take: the Go twin reads a
- * statement only inside a receipt of at most 16 KiB, so the bound here is this package's own.
+ * Larger than any statement can be (at most thirteen members, five identifiers of at most 128 bytes,
+ * two hashes, a nonce, at most four factor types), and what {@link parseStatement} lets the reader
+ * take: the Go twin reads a statement only inside a receipt of at most 16 KiB, so the bound here is
+ * this package's own.
  */
 export const MAX_STATEMENT_BYTES = 4096;
 

@@ -274,7 +274,8 @@ function mismatch(field: string): Result<never> {
  *    expectation names the deployment, host, proposal, capability and job version, each valid text;
  *    the evidence is a `Uint8Array` (`want.Evidence`); the expectation has its nonce, `issuedAt` and
  *    `expiresAt` all set or all unset, naming the first unset one as Go does (`want.Nonce`,
- *    `want.IssuedAt`, `want.ExpiresAt`); its factors are known types, each once (`want.Factors`);
+ *    `want.IssuedAt`, `want.ExpiresAt`); its factors are known types, each once, at most 4
+ *    (`want.Factors`);
  * 2. the arguments are acceptable (`invalid_args`);
  * 3. the statement parses (`malformed`);
  * 4. its suite is `webauthn-es256` or `webauthn-es256+factors` (`unsupported_suite`);
