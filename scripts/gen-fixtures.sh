@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Regenerates the differential fixtures from checkouts of g3deon/pkgs.
 #
-#   PKGS_APPROVALS=../pkgs-approvals PKGS_PERMISSIONS=../pkgs scripts/gen-fixtures.sh [approvals|permissions|all]
+#   PKGS_APPROVALS=../pkgs-ts-goref PKGS_PERMISSIONS=../pkgs scripts/gen-fixtures.sh [approvals|permissions|all]
 #
-# Each checkout must be at the commit fixtures/sources.json names for it: approvals is on the
-# `feat/approvals` branch of github.com/g3deon/pkgs until it is merged, permissions is on `main`
-# (PKGS sets both when one checkout serves). A generator is built in a temporary copy whose go.mod
+# Each checkout must be at the commit fixtures/sources.json names for it: approvals at the tag
+# `approvals/v0.1.0` of github.com/g3deon/pkgs (on `main`), permissions on `main` (PKGS sets both when
+# one checkout serves). A generator is built in a temporary copy whose go.mod
 # replaces the Go modules with the checkout, so no path of one machine is committed. What it writes is
 # what the real Go packages answered; the TypeScript tests replay it.
 set -euo pipefail
@@ -20,7 +20,7 @@ checkout() { # name, the environment variable's value
   local dir="${2:-${PKGS:-$root/../pkgs}}"
   dir="$(cd "$dir" 2>/dev/null && pwd)" || { echo "gen-fixtures: no checkout of g3deon/pkgs at $2" >&2; exit 1; }
   if [ ! -f "$dir/$1/go.mod" ]; then
-    echo "gen-fixtures: $dir has no $1 module; use a checkout with it (approvals: branch feat/approvals)" >&2
+    echo "gen-fixtures: $dir has no $1 module; use a checkout with it (approvals: tag approvals/v0.1.0)" >&2
     exit 1
   fi
   printf '%s' "$dir"

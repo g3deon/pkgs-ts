@@ -23,8 +23,8 @@ security notes and its measured performance. Both are written from the Go source
 The app is where a person is shown what a passkey is about to sign, and the challenge commits to hashes
 the person cannot read. `@g3deon/approvals` rebuilds the challenge from the arguments and the evidence
 the app is about to display, with the same strict reader, the same canonical form and the same bytes as
-the server, and refuses the ceremony when they differ. The approvals package of the Go `pkgs` is on the
-`feat/approvals` branch of that repository and not yet merged; the commit these tests come from is in
+the server, and refuses the ceremony when they differ. It follows the approvals package of the Go `pkgs` at
+the tag `approvals/v0.1.0`, second factors included; the commit these tests come from is in
 [`fixtures/sources.json`](fixtures/sources.json).
 
 ```ts

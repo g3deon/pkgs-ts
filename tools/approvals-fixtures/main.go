@@ -6,12 +6,16 @@
 //
 //   - jcs: documents (random, mutated and hand-picked) with jcs.Parse's outcome, the canonical form,
 //     ArgsHash and the refusal reason of CanonicalizeArgs;
-//   - statements: Statement.Bytes and Challenge for valid statements and the fault of each broken one;
-//   - receipts: ParseReceipt over valid receipts and every kind of damage to one;
-//   - clientData: the client-data stage of webauthn.VerifyAssertion;
+//   - statements: Statement.Bytes and Challenge for valid statements, with and without second
+//     factors, and the fault of each broken one;
+//   - receipts: ParseReceipt over valid receipts (with and without factor proofs) and every kind of
+//     damage to one, the new reasons and their order among the old ones included;
+//   - clientData: the client-data stage of webauthn.VerifyAssertion, members whose names fold to a
+//     known one included;
 //   - fold: a digest over the orbit minimum of every code point, jcs's name-folding key.
 //
-// Run it with scripts/gen-fixtures.sh, which points a temporary go.work at a checkout of g3deon/pkgs.
+// Run it with scripts/gen-fixtures.sh, which builds it in a temporary module whose go.mod replaces the
+// Go modules with a checkout of g3deon/pkgs (approvals/v0.1.0 or later).
 package main
 
 import (
@@ -384,17 +388,18 @@ func (g *gen) jcsCases() []jcsCase {
 // --- statements ---
 
 type statementCase struct {
-	Suite        string `json:"suite"`
-	Deployment   string `json:"deployment"`
-	Host         string `json:"host"`
-	Proposal     string `json:"proposal"`
-	Capability   string `json:"capability"`
-	ArgsHash     string `json:"argsHash"` // base64url
-	EvidenceHash string `json:"evidenceHash"`
-	JobVersion   string `json:"jobVersion"`
-	Nonce        string `json:"nonce"`
-	IssuedAt     int64  `json:"issuedAt"`
-	ExpiresAt    int64  `json:"expiresAt"`
+	Suite        string   `json:"suite"`
+	Deployment   string   `json:"deployment"`
+	Host         string   `json:"host"`
+	Proposal     string   `json:"proposal"`
+	Capability   string   `json:"capability"`
+	ArgsHash     string   `json:"argsHash"` // base64url
+	EvidenceHash string   `json:"evidenceHash"`
+	JobVersion   string   `json:"jobVersion"`
+	Factors      []string `json:"factors,omitempty"` // a statement's second factors, when it has any
+	Nonce        string   `json:"nonce"`
+	IssuedAt     int64    `json:"issuedAt"`
+	ExpiresAt    int64    `json:"expiresAt"`
 	// Exactly Go's answer: the bytes and challenge, or the fault text.
 	Bytes        string `json:"bytes,omitempty"`
 	ChallengeHex string `json:"challengeHex,omitempty"`
@@ -455,11 +460,26 @@ func (g *gen) statement() approvals.Statement {
 	}
 }
 
+// factorStatement is a valid statement that requires the one-time code.
+func (g *gen) factorStatement() approvals.Statement {
+	s := g.statement()
+	s.Suite, s.Factors = approvals.SuiteWebAuthnES256Factors, []string{approvals.FactorOTP}
+	return s
+}
+
+// anyStatement is a v1 statement or, one time in three, one with factors.
+func (g *gen) anyStatement() approvals.Statement {
+	if g.chance(33) {
+		return g.factorStatement()
+	}
+	return g.statement()
+}
+
 func statementCaseOf(s approvals.Statement) statementCase {
 	c := statementCase{
 		Suite: s.Suite, Deployment: s.Deployment, Host: s.Host, Proposal: s.Proposal, Capability: s.Capability,
 		ArgsHash: b64.EncodeToString(s.ArgsHash[:]), EvidenceHash: b64.EncodeToString(s.EvidenceHash[:]),
-		JobVersion: s.JobVersion, Nonce: b64.EncodeToString(s.Nonce), IssuedAt: s.IssuedAt.Unix(), ExpiresAt: s.ExpiresAt.Unix(),
+		JobVersion: s.JobVersion, Factors: s.Factors, Nonce: b64.EncodeToString(s.Nonce), IssuedAt: s.IssuedAt.Unix(), ExpiresAt: s.ExpiresAt.Unix(),
 	}
 	if b, err := s.Bytes(); err != nil {
 		c.Error = err.Error()
@@ -474,6 +494,9 @@ func (g *gen) statementCases() []statementCase {
 	var cases []statementCase
 	for range 300 {
 		cases = append(cases, statementCaseOf(g.statement()))
+	}
+	for range 120 {
+		cases = append(cases, statementCaseOf(g.factorStatement()))
 	}
 	long := strings.Repeat("x", 129)
 	breaks := []func(s *approvals.Statement){
@@ -500,9 +523,34 @@ func (g *gen) statementCases() []statementCase {
 		func(s *approvals.Statement) { s.Deployment, s.Host = "", "" },
 		func(s *approvals.Statement) { s.ArgsHash, s.Nonce = [32]byte{}, nil },
 	}
+	// The second factor's rules (DEVOPS-575): the suite and the member tied both ways, the list of
+	// 1 to 4 known, sorted, distinct types, and where those faults come among the others.
+	factorBreaks := []func(s *approvals.Statement){
+		func(s *approvals.Statement) { s.Suite, s.Factors = approvals.SuiteWebAuthnES256Factors, nil },
+		func(s *approvals.Statement) { s.Suite, s.Factors = approvals.SuiteWebAuthnES256Factors, []string{} },
+		func(s *approvals.Statement) { s.Suite, s.Factors = approvals.SuiteWebAuthnES256, []string{"otp"} },
+		func(s *approvals.Statement) { s.Suite, s.Factors = approvals.SuiteWebAuthnES256, []string{} },
+		func(s *approvals.Statement) {
+			s.Suite = approvals.SuiteWebAuthnES256Factors
+			s.Factors = [][]string{
+				{"otp", "otp"}, {"OTP"}, {"sms"}, {""}, {"otp", "otp", "otp", "otp", "otp"}, {"otp", "sms"},
+				{"a", "otp"}, {"otp "}, {"ötp"},
+			}[g.n(9)]
+		},
+		func(s *approvals.Statement) { s.Suite, s.Factors = "webauthn-es512", []string{"sms"} }, // suite first
+		func(s *approvals.Statement) { s.Suite, s.Factors = "webauthn-es256+factor", []string{"otp"} },
+		func(s *approvals.Statement) { s.Factors, s.Host = []string{"sms"}, "" }, // factors before host
+		func(s *approvals.Statement) { s.Host = "" },
+		func(s *approvals.Statement) { s.ExpiresAt = s.IssuedAt },
+	}
 	for range 400 {
-		s := g.statement()
+		s := g.anyStatement()
 		breaks[g.n(len(breaks))](&s)
+		cases = append(cases, statementCaseOf(s))
+	}
+	for range 200 {
+		s := g.factorStatement()
+		factorBreaks[g.n(len(factorBreaks))](&s)
 		cases = append(cases, statementCaseOf(s))
 	}
 	return cases
@@ -523,6 +571,13 @@ type receiptCase struct {
 	AuthenticatorData string         `json:"authenticatorData,omitempty"`
 	ClientDataJSON    string         `json:"clientDataJSON,omitempty"`
 	Signature         string         `json:"signature,omitempty"`
+	Factors           []proofCase    `json:"factors,omitempty"`
+}
+
+// proofCase is a parsed factor proof: its type and its bytes in base64url.
+type proofCase struct {
+	Type  string `json:"type"`
+	Proof string `json:"proof"`
 }
 
 func receiptOf(doc string) receiptCase {
@@ -537,32 +592,57 @@ func receiptOf(doc string) receiptCase {
 	sc := statementCase{
 		Suite: s.Suite, Deployment: s.Deployment, Host: s.Host, Proposal: s.Proposal, Capability: s.Capability,
 		ArgsHash: b64.EncodeToString(s.ArgsHash[:]), EvidenceHash: b64.EncodeToString(s.EvidenceHash[:]),
-		JobVersion: s.JobVersion, Nonce: b64.EncodeToString(s.Nonce), IssuedAt: s.IssuedAt.Unix(), ExpiresAt: s.ExpiresAt.Unix(),
+		JobVersion: s.JobVersion, Factors: s.Factors, Nonce: b64.EncodeToString(s.Nonce), IssuedAt: s.IssuedAt.Unix(), ExpiresAt: s.ExpiresAt.Unix(),
 	}
 	c.Statement = &sc
+	for _, f := range r.Factors {
+		c.Factors = append(c.Factors, proofCase{Type: f.Type, Proof: b64.EncodeToString(f.Proof)})
+	}
 	c.AuthenticatorData = b64.EncodeToString(r.WebAuthn.AuthenticatorData)
 	c.ClientDataJSON = b64.EncodeToString(r.WebAuthn.ClientDataJSON)
 	c.Signature = b64.EncodeToString(r.WebAuthn.Signature)
 	return c
 }
 
-// receipt writes the document of a statement and an assertion with the given member texts, so a
-// case replaces one of them with something wrong.
+// parts are the member texts of a receipt, so a case replaces one of them with something wrong;
+// factors is the receipt's own "factors" member value, written first when it is not "".
 type parts struct {
-	keyID, statement, authData, clientData, signature string
+	factors, keyID, statement, authData, clientData, signature string
 }
 
 func (p parts) doc() string {
-	return `{"keyId":` + p.keyID + `,"statement":` + p.statement + `,"webauthn":{"authenticatorData":` +
+	lead := "{"
+	if p.factors != "" {
+		lead = `{"factors":` + p.factors + ","
+	}
+	return lead + `"keyId":` + p.keyID + `,"statement":` + p.statement + `,"webauthn":{"authenticatorData":` +
 		p.authData + `,"clientDataJSON":` + p.clientData + `,"signature":` + p.signature + `}}`
 }
 
 func q(s string) string { out, _ := json.Marshal(s); return string(out) }
 
 func (g *gen) validParts() (parts, approvals.Statement) {
-	s := g.statement()
+	return g.partsOf(g.statement())
+}
+
+// validFactorParts is a valid receipt for a statement that requires the one-time code.
+func (g *gen) validFactorParts() (parts, approvals.Statement) {
+	return g.partsOf(g.factorStatement())
+}
+
+// proofText is a valid "factors" member value: one otp proof of 1 to 1024 bytes.
+func (g *gen) proofText() string {
+	return `[{"proof":` + q(b64.EncodeToString(g.randBytes(1+g.n(64)))) + `,"type":"otp"}]`
+}
+
+func (g *gen) partsOf(s approvals.Statement) (parts, approvals.Statement) {
 	sb, _ := s.Bytes()
+	factors := ""
+	if len(s.Factors) > 0 {
+		factors = g.proofText()
+	}
 	return parts{
+		factors:    factors,
 		keyID:      q(g.text()),
 		statement:  string(sb),
 		authData:   q(b64.EncodeToString(g.randBytes(37 + g.n(100)))),
@@ -683,6 +763,148 @@ func (g *gen) receiptCases() []receiptCase {
 	} {
 		add(doc)
 	}
+	cases = append(cases, g.factorReceiptCases()...)
+	return cases
+}
+
+// factorReceiptCases are receipts with second factors (DEVOPS-575): valid ones, damage to the
+// statement's "factors" and to the receipt's proofs, and each new reason next to an older one, so the
+// order ParseReceipt documents is pinned position by position.
+func (g *gen) factorReceiptCases() []receiptCase {
+	var cases []receiptCase
+	add := func(doc string) { cases = append(cases, receiptOf(doc)) }
+	for range 60 {
+		p, _ := g.validFactorParts()
+		add(p.doc())
+	}
+	// Valid, with the members in another order and the proof's members reordered.
+	for range 10 {
+		p, _ := g.validFactorParts()
+		proof := strings.Replace(strings.Replace(p.factors, `{"proof":`, `{"type":"otp","proof":`, 1), `,"type":"otp"}`, `}`, 1)
+		add(`{"webauthn":{"signature":` + p.signature + `,"clientDataJSON":` + p.clientData + `,"authenticatorData":` +
+			p.authData + `},"statement":` + p.statement + `,"keyId":` + p.keyID + `,"factors":` + proof + `}`)
+	}
+	proofOf := func(n int) string { return q(b64.EncodeToString(g.randBytes(n))) }
+	one := func(proof, typ string) string { return `[{"proof":` + proof + `,"type":` + typ + `}]` }
+	// The receipt's own factors, every kind of damage: all "Invalid factors", part receipt.
+	badProofs := []string{
+		`[]`, `{}`, `null`, `"otp"`, `1`, `true`, `[1]`, `[null]`, `[[]]`, `[{}]`, `["otp"]`,
+		one(`"abc="`, `"otp"`), one(`"ab+/"`, `"otp"`), one(`"AB"`, `"otp"`), one(`""`, `"otp"`), one(`"a"`, `"otp"`),
+		one(proofOf(1025), `"otp"`), one(proofOf(2000), `"otp"`), one(`1`, `"otp"`), one(`null`, `"otp"`),
+		one(proofOf(8), `"sms"`), one(proofOf(8), `"OTP"`), one(proofOf(8), `""`), one(proofOf(8), `1`), one(proofOf(8), `null`),
+		one(proofOf(8), `"otp "`), `[{"proof":` + proofOf(8) + `}]`, `[{"type":"otp"}]`,
+		`[{"proof":` + proofOf(8) + `,"type":"otp","x":1}]`, `[{"proof":` + proofOf(8) + `,"Type":"otp"}]`,
+		`[{"proof":` + proofOf(8) + `,"type":"otp"},{"proof":"abc=","type":"otp"}]`,
+		`[` + strings.Repeat(`{"proof":`+proofOf(4)+`,"type":"otp"},`, 4) + `{"proof":` + proofOf(4) + `,"type":"otp"}]`,
+	}
+	for _, bad := range badProofs {
+		p, _ := g.validFactorParts()
+		p.factors = bad
+		add(p.doc())
+		v, _ := g.validParts()
+		v.factors = bad
+		add(v.doc())
+	}
+	// Well-formed proofs that disagree with the statement: "Factors disagree".
+	for _, n := range []int{1, 1, 2, 3, 4, 1024} {
+		p, _ := g.validFactorParts()
+		v, _ := g.validParts()
+		proofs := make([]string, 0, 4)
+		for range min(n, 4) {
+			proofs = append(proofs, `{"proof":`+proofOf(1+g.n(n))+`,"type":"otp"}`)
+		}
+		list := "[" + strings.Join(proofs, ",") + "]"
+		v.factors = list
+		add(v.doc()) // a v1 statement with proofs
+		p.factors = list
+		add(p.doc()) // as many proofs as n: ok for one, disagree for more
+		p.factors = ""
+		add(p.doc()) // a factor statement without proofs
+	}
+	for _, n := range []int{1, 1024} {
+		p, _ := g.validFactorParts()
+		p.factors = one(proofOf(n), `"otp"`)
+		add(p.doc())
+	}
+	// The statement's factors member, every kind of damage, and its order among the statement's rules.
+	for range 3 {
+		p, _ := g.validFactorParts()
+		for _, f := range []string{`[]`, `"otp"`, `null`, `[1]`, `["sms"]`, `["otp","otp"]`, `{}`, `["OTP"]`, `["otp","sms"]`, `["a","otp"]`, `[""]`, `["otp","otp","otp","otp","otp"]`, `[null]`} {
+			r := p
+			r.statement = strings.Replace(p.statement, `"factors":["otp"]`, `"factors":`+f, 1)
+			add(r.doc())
+			// With a broken text member, type, hash or time as well: factors are judged first.
+			for _, other := range [][2]string{
+				{`"host":"`, `"host":" `},
+				{`"type":`, `"zz":1,"type":`},
+				{`"type":"g3deon.approvals.approval"`, `"type":"x"`},
+				{`"argsHash":"`, `"argsHash":"=`},
+				{`"issuedAt":`, `"issuedAt":-`},
+			} {
+				r2 := r
+				r2.statement = strings.Replace(r.statement, other[0], other[1], 1)
+				add(r2.doc())
+			}
+		}
+		// The suite's agreement: after the text members, before type, hashes and times.
+		disagree := strings.Replace(p.statement, `"suite":"webauthn-es256+factors"`, `"suite":"webauthn-es256"`, 1)
+		v, _ := g.validParts()
+		missing := strings.Replace(v.statement, `"suite":"webauthn-es256"`, `"suite":"webauthn-es256+factors"`, 1)
+		for _, st := range []string{disagree, missing} {
+			for _, edit := range [][2]string{
+				{"", ""},
+				{`"host":"`, `"host":" `},
+				{`"suite":"`, `"suite":" `},
+				{`"type":"g3deon.approvals.approval"`, `"type":"x"`},
+				{`"nonce":"`, `"nonce":"=`},
+				{`"expiresAt":`, `"expiresAt":-`},
+			} {
+				r := p
+				r.statement = st
+				if edit[0] != "" {
+					r.statement = strings.Replace(st, edit[0], edit[1], 1)
+				}
+				add(r.doc())
+			}
+		}
+		// An unknown suite with or without factors is the verifier's: the receipt parses.
+		for _, suite := range []string{"webauthn-es384", "webauthn-es256+factor", "WEBAUTHN-ES256+FACTORS"} {
+			r := p
+			r.statement = strings.Replace(p.statement, `"suite":"webauthn-es256+factors"`, `"suite":"`+suite+`"`, 1)
+			add(r.doc())
+			r.statement = strings.Replace(v.statement, `"suite":"webauthn-es256"`, `"suite":"`+suite+`"`, 1)
+			r.factors = ""
+			add(r.doc())
+		}
+	}
+	// The receipt's steps in order: members, keyId, statement, webauthn, factors, agreement.
+	for range 4 {
+		p, _ := g.validFactorParts()
+		for _, bad := range []string{`[]`, one(`"abc="`, `"otp"`)} {
+			for _, mod := range []func(r *parts){
+				func(r *parts) {},
+				func(r *parts) { r.keyID = `""` },
+				func(r *parts) { r.keyID = `1` },
+				func(r *parts) { r.statement = strings.Replace(r.statement, `"host":"`, `"host":" `, 1) },
+				func(r *parts) {
+					r.statement = strings.Replace(r.statement, `"factors":["otp"]`, `"factors":[]`, 1)
+				},
+				func(r *parts) { r.signature = `"x="` },
+				func(r *parts) { r.authData = proofOf(36) },
+				func(r *parts) { r.clientData = `""` },
+			} {
+				r := p
+				r.factors = bad
+				mod(&r)
+				add(r.doc())
+				add(strings.TrimSuffix(r.doc(), "}") + `,"x":1}`)
+			}
+		}
+	}
+	// Close to the 16 KiB limit with proofs.
+	p, _ := g.validFactorParts()
+	p.factors = `[{"proof":` + proofOf(1024) + `,"type":"otp"}]`
+	add(p.doc())
 	return cases
 }
 
@@ -785,6 +1007,30 @@ func (g *gen) clientDataCases() []clientCase {
 		add([]byte(fmt.Sprintf(`{"type":"webauthn.get","challenge":%q,"origin":%q}`, c64, origin)), ch, []string{"https://nope.example.org"})
 		add(append([]byte(fmt.Sprintf(`{"type":"webauthn.get","challenge":%q,"origin":%q}`, c64, origin)), 0xff), ch, origins)
 		add([]byte(fmt.Sprintf(`{"type":"webauthn.get","challenge":%q,"origin":%q,"pad":"%s"}`, c64, origin, strings.Repeat("p", 4100))), ch, origins)
+	}
+	// Members whose names fold to a known one (security review S2-2), with "_" and "-" dropped as
+	// encoding/json/v2 drops them, and near misses that stay unknown members.
+	for _, name := range []string{
+		"Type", "TYPE", "tYpE", "Challenge", "CHALLENGE", "Origin", "ORIGIN", "CrossOrigin", "crossorigin",
+		"CROSSORIGIN", "TopOrigin", "toporigin", "TOPORIGIN", "croſsOrigin", "croſſOrigin",
+		"orıgin", "orİgin", "cross_origin", "cross-origin", "Cross_Origin", "top-origin", "TOP_ORIGIN",
+		"_type", "type_", "-origin", "c_h_a_l_l_e_n_g_e", "cross__origin", "_-crossOrigin-_", "t-y-p-e",
+		"crossOrigin ", " type", "cross.origin", "type2", "orig in", "_", "-", "", "__", "typ", "origins",
+		"crossOrigin​", "type", "chаllenge", "topOrigin_", "TOP-ORIGIN-", "Kype",
+	} {
+		ch := g.randBytes(32)
+		c64 := b64.EncodeToString(ch)
+		body := fmt.Sprintf(`"type":"webauthn.get","challenge":%q,"origin":%q`, c64, origin)
+		add([]byte(fmt.Sprintf(`{%s,%s:false}`, body, q(name))), ch, origins)
+		add([]byte(fmt.Sprintf(`{%s:"x",%s}`, q(name), body)), ch, origins)
+		// Before type, challenge and origin are judged, and in place of a missing exact member.
+		add([]byte(fmt.Sprintf(`{"type":"webauthn.create","challenge":%q,"origin":%q,%s:1}`, c64, origin, q(name))), ch, origins)
+		add([]byte(fmt.Sprintf(`{"type":"webauthn.get",%s:%q,"origin":%q}`, q(name), c64, origin)), ch, origins)
+	}
+	// A name spelled with escapes is read unescaped.
+	for _, name := range []string{`crossOrigin`, `CrossOrigin`, `cross_origin`, `cross-origin`, `Type`} {
+		ch := g.randBytes(32)
+		add([]byte(fmt.Sprintf(`{"type":"webauthn.get","challenge":%q,"origin":%q,"%s":false}`, b64.EncodeToString(ch), origin, name)), ch, origins)
 	}
 	// Documents of damaged bytes.
 	for range 200 {

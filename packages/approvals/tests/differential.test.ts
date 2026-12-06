@@ -41,6 +41,7 @@ interface Differential {
     argsHash: string;
     evidenceHash: string;
     jobVersion: string;
+    factors?: string[];
     nonce: string;
     issuedAt: number;
     expiresAt: number;
@@ -58,6 +59,7 @@ interface Differential {
     authenticatorData?: string;
     clientDataJSON?: string;
     signature?: string;
+    factors?: { type: string; proof: string }[];
   }[];
   clientData: {
     clientData?: string;
@@ -117,6 +119,10 @@ describe("differential: the strict reader and the canonical form", () => {
 });
 
 describe("differential: name folding", () => {
+  it("comes from a Go of Unicode 17.0.0, the version of the fold table", () => {
+    expect(go.fold.unicodeVersion).toBe("17.0.0");
+  });
+
   it("keys every code point from U+0000 to U+10FFFF as Go's unicode.SimpleFold orbit does", () => {
     const stream = new Uint8Array(0x110000 * 4);
     const view = new DataView(stream.buffer);
@@ -145,6 +151,7 @@ function statementOf(c: Differential["statements"][number]): Statement {
     nonce: decodeBase64Url(c.nonce) as Uint8Array,
     issuedAt: c.issuedAt,
     expiresAt: c.expiresAt,
+    ...(c.factors === undefined ? {} : { factors: c.factors }),
   };
 }
 
@@ -172,6 +179,10 @@ describe("differential: statements", () => {
     expect(mismatches.slice(0, 20)).toEqual([]);
     expect(go.statements.filter((c) => c.error === undefined).length).toBeGreaterThan(200);
     expect(go.statements.filter((c) => c.error !== undefined).length).toBeGreaterThan(200);
+    expect(go.statements.filter((c) => c.factors !== undefined && c.bytes).length).toBeGreaterThan(50);
+    expect(go.statements.filter((c) => c.error?.endsWith("Statement.Factors")).length).toBeGreaterThan(
+      30,
+    );
   });
 });
 
@@ -209,12 +220,28 @@ describe("differential: receipts", () => {
         encodeBase64Url(r.statement.nonce) === want.nonce &&
         encodeBase64Url(r.webauthn.authenticatorData) === c.authenticatorData &&
         encodeBase64Url(r.webauthn.clientDataJSON) === c.clientDataJSON &&
-        encodeBase64Url(r.webauthn.signature) === c.signature;
+        encodeBase64Url(r.webauthn.signature) === c.signature &&
+        JSON.stringify(r.statement.factors) === JSON.stringify(want.factors) &&
+        JSON.stringify(r.factors?.map((f) => ({ type: f.type, proof: encodeBase64Url(f.proof) }))) ===
+          JSON.stringify(c.factors);
       if (!same) mismatches.push(`#${i}: parsed fields differ`);
     }
     expect(mismatches.slice(0, 20)).toEqual([]);
     expect(go.receipts.filter((c) => c.ok).length).toBeGreaterThan(50);
     expect(go.receipts.filter((c) => !c.ok).length).toBeGreaterThan(200);
+    // The second factor's surface is in the corpus: receipts with proofs, and every new reason.
+    expect(go.receipts.filter((c) => c.ok && c.factors !== undefined).length).toBeGreaterThan(50);
+    for (const reason of [
+      "statement/Invalid factors",
+      "statement/Suite and factors disagree",
+      "receipt/Invalid factors",
+      "receipt/Factors disagree",
+    ]) {
+      expect(
+        go.receipts.filter((c) => `${c.part}/${c.reason}` === reason).length,
+        reason,
+      ).toBeGreaterThan(10);
+    }
   });
 });
 

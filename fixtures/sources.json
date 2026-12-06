@@ -16,10 +16,10 @@
     },
     "approvals/differential.json": {
       "generator": "tools/approvals-fixtures",
-      "ref": "feat/approvals",
-      "commit": "2a57ce5a3410f9dd0911c71fb694738e3511b121",
+      "ref": "approvals/v0.1.0",
+      "commit": "e4388a9311f71dba4df13adc1b8bb775083771c1",
       "go": "go1.27.4",
-      "sha256": "427def8f56fbf800d6d0e56b98eff644d6ff88c33db24853257d1cae1e2c5e8c"
+      "sha256": "c95ba8881b0ffb570ef098c33836e73f30dd0b2ebe9b5422845eea45aa8db999"
     },
     "permissions/differential.json": {
       "generator": "tools/permissions-fixtures",
