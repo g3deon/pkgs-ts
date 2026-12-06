@@ -214,21 +214,18 @@ const assertion = (): Assertion => ({
 const PROOF = new Uint8Array(32).fill(9);
 
 describe("parseReceipt with factors", () => {
-  const good = () =>
-    must(
-      buildReceipt({
-        statement: factorStatement(),
-        keyId: "k_1",
-        assertion: assertion(),
-        factors: [{ type: "otp", proof: PROOF }],
-      }),
-    );
-  const v1 = () =>
-    must(buildReceipt({ statement: statement(), keyId: "k_1", assertion: assertion() }));
-  // A receipt's leading factors member (base64url holds no bracket), then the same with another one.
+  // The calling system's server adds the proofs to the receipt the app built: the receipt's
+  // leading factors member (base64url holds no bracket), replaced by another one.
   const stripFactors = (doc: string) => doc.replace(/^\{"factors":\[[^\]]*\],/, "{");
   const withFactors = (doc: string, factors: string) =>
     `{"factors":${factors},${stripFactors(doc).slice(1)}`;
+  const good = () =>
+    withFactors(
+      must(buildReceipt({ statement: factorStatement(), keyId: "k_1", assertion: assertion() })),
+      `[{"proof":"${b64(PROOF)}","type":"otp"}]`,
+    );
+  const v1 = () =>
+    must(buildReceipt({ statement: statement(), keyId: "k_1", assertion: assertion() }));
   const reason = (doc: string) => {
     const got = parseReceipt(doc);
     return got.ok ? "ok" : `${got.error.part}/${got.error.reason}`;
@@ -327,62 +324,99 @@ describe("parseReceipt with factors", () => {
   });
 });
 
+// Decided by the founder on 2026-12-05: only the server puts factor proofs in a receipt. The app
+// builds the receipt of a factor statement without them, and the calling system's server adds them
+// before Go's Verify; Go's ParseReceipt refuses the receipt until it does.
 describe("buildReceipt with factors", () => {
-  it("writes the proofs first, in RFC 8785 order, and reads them back", () => {
-    const doc = must(
-      buildReceipt({
-        statement: factorStatement(),
-        keyId: "k_1",
-        assertion: assertion(),
-        factors: [{ type: "otp", proof: PROOF }],
-      }),
-    );
-    expect(
-      doc.startsWith(`{"factors":[{"proof":"${b64(PROOF)}","type":"otp"}],"keyId":"k_1",`),
-    ).toBe(true);
-    expect(must(parseReceipt(doc)).factors).toEqual([{ type: "otp", proof: PROOF }]);
+  const INPUT_FACTORS = "91916 Invalid call to approvals argument=input.factors";
+
+  it("refuses a factors input, whatever its value, as invalid_call input.factors", () => {
+    for (const factors of [
+      [{ type: "otp", proof: PROOF }],
+      [],
+      undefined,
+      null,
+      "otp",
+      [{ type: "sms", proof: PROOF }],
+    ]) {
+      for (const s of [factorStatement(), statement()]) {
+        const input = { statement: s, keyId: "k_1", assertion: assertion(), factors };
+        expect(failure(buildReceipt(input as never)), `${s.suite} ${String(factors)}`).toBe(
+          INPUT_FACTORS,
+        );
+      }
+    }
   });
 
-  it("refuses a factor statement without its proofs, as Host would", () => {
-    const got = buildReceipt({
-      statement: factorStatement(),
-      keyId: "k_1",
+  it("refuses the factors input before anything else it could refuse", () => {
+    const input = {
+      statement: factorStatement({ host: "" }),
+      keyId: "",
       assertion: assertion(),
-    });
-    expect(failure(got)).toBe(
+      factors: [],
+    };
+    expect(failure(buildReceipt(input as never))).toBe(INPUT_FACTORS);
+  });
+
+  it("refuses a factors member a plain JavaScript caller reaches through the prototype", () => {
+    const input = Object.create({ factors: [{ type: "otp", proof: PROOF }] });
+    Object.assign(input, { statement: factorStatement(), keyId: "k_1", assertion: assertion() });
+    expect(failure(buildReceipt(input))).toBe(INPUT_FACTORS);
+  });
+
+  it("builds a factor statement's receipt without proofs, the statement holding its factors", () => {
+    const doc = must(
+      buildReceipt({ statement: factorStatement(), keyId: "k_1", assertion: assertion() }),
+    );
+    expect(doc.startsWith(`{"keyId":"k_1","statement":`)).toBe(true);
+    expect(doc).not.toContain(`"proof"`);
+    expect(doc).toContain(`,"statement":${must(statementJson(factorStatement()))},"webauthn":{`);
+  });
+
+  it("leaves Go's ParseReceipt to refuse that receipt until the server adds the proofs", () => {
+    const doc = must(
+      buildReceipt({ statement: factorStatement(), keyId: "k_1", assertion: assertion() }),
+    );
+    expect(failure(parseReceipt(doc))).toBe(
       "91901 The approval receipt is malformed part=receipt reason=Factors disagree",
     );
+    // The server writes the member first: "factors" sorts before "keyId".
+    const completed = `{"factors":[{"proof":"${b64(PROOF)}","type":"otp"}],${doc.slice(1)}`;
+    const r = must(parseReceipt(completed));
+    expect(r.factors).toEqual([{ type: "otp", proof: PROOF }]);
+    expect(r.statement).toEqual(factorStatement());
   });
 
-  it("writes no factors member for none, so a v1 receipt is unchanged", () => {
+  it("still refuses what Go's ParseReceipt would refuse, factors aside", () => {
+    expect(
+      failure(buildReceipt({ statement: factorStatement(), keyId: "", assertion: assertion() })),
+    ).toBe("91901 The approval receipt is malformed part=receipt reason=Invalid key ID");
+    expect(
+      failure(
+        buildReceipt({
+          statement: factorStatement(),
+          keyId: "k_1",
+          assertion: { ...assertion(), signature: new Uint8Array(7) },
+        }),
+      ),
+    ).toBe("91901 The approval receipt is malformed part=webauthn reason=Wrong length");
+    expect(
+      failure(
+        buildReceipt({
+          statement: statement({ suite: FACTORS_SUITE }),
+          keyId: "k_1",
+          assertion: assertion(),
+        }),
+      ),
+    ).toBe(INVALID_FACTORS);
+  });
+
+  it("writes no factors member for a v1 statement, which Go reads as it is", () => {
     const plain = must(
       buildReceipt({ statement: statement(), keyId: "k_1", assertion: assertion() }),
     );
-    const empty = must(
-      buildReceipt({ statement: statement(), keyId: "k_1", assertion: assertion(), factors: [] }),
-    );
-    expect(empty).toBe(plain);
     expect(plain.startsWith(`{"keyId":"k_1",`)).toBe(true);
-  });
-
-  it("refuses a proof that is not 1 to 1024 bytes or a type that is not known", () => {
-    for (const factors of [
-      [{ type: "otp", proof: new Uint8Array(0) }],
-      [{ type: "otp", proof: new Uint8Array(1025) }],
-      [{ type: "sms", proof: PROOF }],
-      [{ type: "otp", proof: "AAAA" }],
-      [{ type: 'otp","x', proof: PROOF }],
-    ]) {
-      const got = buildReceipt({
-        statement: factorStatement(),
-        keyId: "k_1",
-        assertion: assertion(),
-        factors: factors as never,
-      });
-      expect(failure(got), JSON.stringify(factors)).toBe(
-        "91901 The approval receipt is malformed part=receipt reason=Invalid factors",
-      );
-    }
+    expect("factors" in must(parseReceipt(plain))).toBe(false);
   });
 });
 

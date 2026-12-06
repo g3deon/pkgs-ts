@@ -244,3 +244,17 @@ written. None needed a `blind-fix` or an `it.fails`.
 - `ErrInvalidCall`'s `reason` pair was already absent before this release and is left as it was.
 - The other points are presentation only, or the deliberate split between a `Statement` value and a
   statement document. No change was made for them.
+
+## Decisions of the founder, 2026-12-05
+
+The founder settled the five open items of the approvals/v0.1.0 port, the safest option winning. A
+blind test that asserted the earlier design was rewritten to the decided one. These are decision
+changes, not blind-test failures: the earlier assertions matched the design they were written from.
+
+- **Only the server puts factor proofs in a receipt.** In `factors.test.ts` › "receipt factors", the
+  tests that gave `buildReceipt` proofs ("writes factors first", "writes no factors member for an empty
+  or left-out list", "refuses proofs that do not match", "with factors reads back through
+  parseReceipt") now assert that `buildReceipt` writes a factor statement's receipt without proofs,
+  refuses any `factors` input as `invalid_call` `input.factors`, and that `parseReceipt` refuses the
+  receipt with `Factors disagree` until the server's proofs are added. The `parseReceipt` tests, which
+  read the full Go wire shape, are unchanged.

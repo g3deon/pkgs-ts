@@ -21,6 +21,7 @@ export {
   parseReceipt,
   RECEIPT_LIMITS,
   type Receipt,
+  type ReceiptInput,
 } from "./receipt.js";
 export {
   type ApprovalRequest,

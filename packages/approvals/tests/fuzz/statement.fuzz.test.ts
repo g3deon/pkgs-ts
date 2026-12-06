@@ -5,6 +5,7 @@ import {
   argsHash,
   buildReceipt,
   type Expectation,
+  encodeBase64Url,
   evidenceHash,
   jcs,
   parseReceipt,
@@ -425,8 +426,9 @@ describe("second factors under fuzzing (DEVOPS-575)", () => {
     TIMEOUT,
   );
 
+  // Decided by the founder on 2026-12-05: only the server puts factor proofs in a receipt.
   it(
-    "a receipt reads back to its statement and proofs, and refuses proofs that do not match",
+    "a receipt reads back to its statement once the server adds the proofs, and takes no factors input",
     () => {
       fc.assert(
         fc.property(
@@ -436,26 +438,33 @@ describe("second factors under fuzzing (DEVOPS-575)", () => {
           fc.nat(3),
           (statement, assertion, proof, extra) => {
             const required = statement.factors !== undefined;
-            const factors = required ? [{ type: "otp", proof }] : undefined;
-            const got = buildReceipt({ statement, keyId: "k_1", assertion, factors });
+            const got = buildReceipt({ statement, keyId: "k_1", assertion });
             expect(got.ok).toBe(true);
             if (!got.ok) return;
-            const back = parseReceipt(got.value);
+            expect(got.value.startsWith(`{"keyId":"k_1",`)).toBe(true);
+            // A factor statement's receipt waits for the server's proofs, as Go's ParseReceipt does.
+            const direct = parseReceipt(got.value);
+            expect(direct.ok).toBe(!required);
+            if (!direct.ok) expect(direct.error.reason).toBe("Factors disagree");
+            const completed = required
+              ? `{"factors":[{"proof":"${encodeBase64Url(proof)}","type":"otp"}],${got.value.slice(1)}`
+              : got.value;
+            const back = parseReceipt(completed);
             expect(back.ok).toBe(true);
             if (!back.ok) return;
             sameStatement(back.value.statement, statement);
             expect(back.value.factors?.map((f) => [f.type, hex(f.proof)])).toEqual(
-              factors?.map((f) => [f.type, hex(f.proof)]),
+              required ? [["otp", hex(proof)]] : undefined,
             );
-            // Proofs the statement does not ask for, too many, or none for one that does.
-            const wrong = required
-              ? extra === 0
-                ? undefined
-                : Array.from({ length: extra + 1 }, () => ({ type: "otp", proof }))
-              : [{ type: "otp", proof }];
-            expect(buildReceipt({ statement, keyId: "k_1", assertion, factors: wrong }).ok).toBe(
-              false,
-            );
+            // Any factors input is refused, the right proofs included.
+            const offered = extra === 0 ? undefined : Array(extra).fill({ type: "otp", proof });
+            const refused = buildReceipt({
+              statement,
+              keyId: "k_1",
+              assertion,
+              factors: offered,
+            } as never);
+            expect(!refused.ok && refused.error.argument).toBe("input.factors");
           },
         ),
         params(Math.max(100, Math.floor(RUNS / 2))),

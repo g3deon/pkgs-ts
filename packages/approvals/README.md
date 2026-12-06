@@ -166,7 +166,7 @@ export function main(): string[] {
 | The hashes of arguments and of evidence, with their domain tags | `jcs.Decode`, the executor's typed decoder |
 | The review: arguments, evidence, statement, lifetime and challenge, recomputed | Issuing statements and storing them |
 | What to display: the canonical documents with invisible characters escaped | |
-| The receipt: build and parse, with the server's limits and the second-factor proofs it carries | Checking a second-factor proof (Go's `FactorCheck`) |
+| The receipt: build (without factor proofs) and parse (with them), with the server's limits | Checking a second-factor proof (Go's `FactorCheck`), and adding the proofs to a receipt |
 | The client-data checks of WebAuthn section 7.2 | |
 
 ## API
@@ -276,7 +276,7 @@ texts as `display` with invisible and reordering characters escaped (and to be d
 
 | | |
 |---|---|
-| `buildReceipt({ statement, keyId, assertion, factors? }): Result<string>` | The receipt document, members in RFC 8785 order, read back by `parseReceipt` before it is returned |
+| `buildReceipt({ statement, keyId, assertion }: ReceiptInput): Result<string>` | The receipt document, members in RFC 8785 order, read back before it is returned; never a factor proof |
 | `parseReceipt(doc: JsonDocument): Result<Receipt>` | A receipt read as Go's `ParseReceipt` reads it |
 | `checkClientData(clientDataJSON, { challenge, origins }): Result<ClientData>` | The client-data steps of WebAuthn section 7.2 |
 | `RECEIPT_LIMITS`, `MAX_CLIENT_DATA_BYTES` | 16 KiB receipt; authenticator data 37 to 1024 bytes, client data 1 to 4096, signature 8 to 72; 1 to 4 factor proofs of 1 to 1024 bytes |
@@ -288,7 +288,19 @@ the receipt's `factors` (1 to 4 objects of exactly `proof` and `type`, a known t
 1024 bytes, else `Invalid factors`), and last the proofs against the statement: one per factor, in the
 statement's order, present exactly when the statement has factors (`Factors disagree`). A receipt's
 `factors` are `FactorProof`s, `{ type, proof }`, the opaque proofs the calling system made after
-checking the code; `buildReceipt` takes them in `factors` and writes none for a left-out or empty list.
+checking the code. `parseReceipt` reads this full Go wire shape, proofs included, exactly as Go does.
+
+Only the server puts factor proofs in a receipt (decided by the founder on 2026-12-05). A proof is a
+credential for the approval's lifetime and the code's secret never reaches the browser, so neither
+passes through the app. `buildReceipt` refuses a `factors` input, whatever its value (`invalid_call`,
+`argument=input.factors`, before anything else, also from plain JavaScript and through the prototype).
+For a statement that requires factors it writes the receipt without proofs, and the calling system's
+server (Atta's) adds them before Go's `Verify`: it writes the `factors` member first, since `factors`
+sorts before `keyId` (`{"factors":[{"proof":"<b64url>","type":"otp"}],"keyId":...`), one proof per
+factor in the statement's order. Until it does, Go's `ParseReceipt` refuses the receipt, and so does
+`parseReceipt` (`part=receipt reason=Factors disagree`). `buildReceipt` reads its document back by
+`parseReceipt`'s rules with only that last step left to the server, so nothing else Go would refuse
+leaves the app.
 
 `checkClientData` names the first failing check as `assertion` with the pair `check`: `clientData`,
 `type`, `challenge`, `origin`, `topOrigin` or `crossOrigin`. A member whose name, with `_` and `-`

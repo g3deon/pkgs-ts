@@ -3,7 +3,6 @@ import { fail, ok, type Result } from "./errors.js";
 import { type JsonDocument, parse, type Value } from "./jcs/index.js";
 import {
   bytesOf,
-  copyList,
   FACTOR_OTP,
   isValidText,
   membersOf,
@@ -22,7 +21,9 @@ import {
  *      "webauthn":{"authenticatorData":"<b64url>","clientDataJSON":"<b64url>","signature":"<b64url>"}}
  *
  * and, for a statement that requires second factors, one proof per factor in the statement's order,
- * written first: `{"factors":[{"proof":"<b64url, 1 to 1024 bytes>","type":"otp"}],"keyId":...}`.
+ * written first: `{"factors":[{"proof":"<b64url, 1 to 1024 bytes>","type":"otp"}],"keyId":...}`. Only
+ * the calling system's server writes that member: the app builds the receipt without it
+ * ({@link buildReceipt}) and the server adds the proofs before Go's `Verify`.
  *
  * Verifying the signature, and the proofs, is Host's: the app never holds the public key's trust, only
  * the person's passkey and the statement they saw.
@@ -100,8 +101,21 @@ function malformed(part: string, reason: string): Result<never> {
  *    receipt: a proof's own damage is never "Invalid base64url" or "Wrong length");
  * 7. the proofs agree with the statement's factors: both absent, or the same types in the same order
  *    ("Factors disagree", part receipt).
+ *
+ * It reads the full Go wire shape, proofs included, exactly as Go does: the receipt of a factor
+ * statement that {@link buildReceipt} made is "Factors disagree" here until the calling system's
+ * server has added the proofs.
  */
 export function parseReceipt(doc: JsonDocument): Result<Receipt> {
+  return readReceipt(doc, false);
+}
+
+/**
+ * {@link parseReceipt}, and, when `proofsPending` is set, a factor statement's receipt that has no
+ * `factors` member at all passes step 7: the receipt {@link buildReceipt} writes for the server to
+ * complete. Proofs that are present are still judged by steps 6 and 7.
+ */
+function readReceipt(doc: JsonDocument, proofsPending: boolean): Result<Receipt> {
   const root = parse(doc, RECEIPT_LIMITS.maxBytes);
   if (!root.ok) return root;
   const got = membersOf(root.value, RECEIPT_MEMBERS, RECEIPT_OPTIONAL);
@@ -135,8 +149,9 @@ export function parseReceipt(doc: JsonDocument): Result<Receipt> {
   }
   // The proofs and the statement's types agree: both absent, or the same types in the same order.
   const types = statement.value.factors ?? [];
+  const pending = proofsPending && proofs === undefined;
   const given = proofs ?? [];
-  if (given.length !== types.length || given.some((p, i) => p.type !== types[i])) {
+  if (!pending && (given.length !== types.length || given.some((p, i) => p.type !== types[i]))) {
     return malformed("receipt", "Factors disagree");
   }
   return ok({
@@ -171,42 +186,37 @@ function proofsOf(value: Value): FactorProof[] | undefined {
   return out;
 }
 
-/**
- * The `factors` member of a receipt for the proofs a caller gave, or "" for none (undefined or an
- * empty list). A value that is not what a proof must be is written so that the read-back refuses it
- * ("Invalid factors"), never as text that could add a member: a type other than the known ones, or a
- * proof that is not a `Uint8Array`, is written as an empty string.
- */
-function factorsMember(factors: unknown): string {
-  if (factors === undefined) return "";
-  const list = copyList(factors);
-  if (list === undefined) return `"factors":"",`;
-  if (list.length === 0) return "";
-  const items = list.map((item) => {
-    const p = typeof item === "object" && item !== null ? (item as Partial<FactorProof>) : {};
-    const { proof, type } = p;
-    const text = proof instanceof Uint8Array ? encodeBase64Url(proof) : "";
-    return `{"proof":"${text}","type":"${type === FACTOR_OTP ? type : ""}"}`;
-  });
-  return `"factors":[${items.join(",")}],`;
+/** What the app gives {@link buildReceipt}: never a factor proof, which only the server adds. */
+export interface ReceiptInput {
+  readonly statement: Statement;
+  readonly keyId: string;
+  readonly assertion: Assertion;
 }
 
 /**
  * The receipt document for a statement and the assertion a passkey made over its challenge, members
  * in RFC 8785 order and no whitespace. The statement is written as {@link statementJson} writes it,
- * so Host rebuilds the very challenge the passkey signed. A statement that requires second factors
- * needs their proofs in `factors`, in the statement's order (they come from the calling system that
- * checked the code); none, or an empty list, writes no member. The document is read back with
- * {@link parseReceipt} before it is returned, so what leaves here is never something the Go
- * `ParseReceipt` would refuse: a key ID outside the text rule, an assertion field of a length no
- * authenticator produces, proofs that do not match the statement, a document over 16 KiB.
+ * so Host rebuilds the very challenge the passkey signed.
+ *
+ * The app never writes a factor proof (decided by the founder on 2026-12-05): an input with a
+ * `factors` member, whatever its value and even from plain JavaScript or through the prototype, is
+ * `invalid_call` "input.factors", refused before anything else. For a statement that requires second
+ * factors the receipt is written without proofs: the calling system's server, which checked the code,
+ * adds the `factors` member (first, as "factors" sorts before "keyId") before Go's `Verify`, and
+ * Go's `ParseReceipt`, like {@link parseReceipt}, refuses the receipt ("Factors disagree") until it
+ * does. A proof is a credential for the approval's lifetime and the code's secret never reaches the
+ * browser, so neither passes through the app.
+ *
+ * The document is read back before it is returned, by the rules of {@link parseReceipt} with the
+ * proofs left to the server, so what leaves here is never something else the Go `ParseReceipt` would
+ * refuse: a key ID outside the text rule, an assertion field of a length no authenticator produces, a
+ * document over 16 KiB.
  */
-export function buildReceipt(input: {
-  readonly statement: Statement;
-  readonly keyId: string;
-  readonly assertion: Assertion;
-  readonly factors?: readonly FactorProof[] | undefined;
-}): Result<string> {
+export function buildReceipt(input: ReceiptInput): Result<string> {
+  // `in` and not a read: a member set to undefined, or inherited, is a caller who meant to pass one.
+  if (typeof input === "object" && input !== null && "factors" in input) {
+    return fail("invalid_call", { argument: "input.factors" });
+  }
   const statement = statementJson(input.statement);
   if (!statement.ok) return statement;
   const { assertion, keyId } = input;
@@ -214,10 +224,10 @@ export function buildReceipt(input: {
   // the read-back below to name.
   const id = isValidText(keyId) ? keyId : "";
   const doc =
-    `{${factorsMember(input.factors)}"keyId":"${id}","statement":${statement.value},"webauthn":{` +
+    `{"keyId":"${id}","statement":${statement.value},"webauthn":{` +
     `"authenticatorData":"${encodeBase64Url(assertion.authenticatorData)}",` +
     `"clientDataJSON":"${encodeBase64Url(assertion.clientDataJSON)}",` +
     `"signature":"${encodeBase64Url(assertion.signature)}"}}`;
-  const back = parseReceipt(doc);
+  const back = readReceipt(doc, true);
   return back.ok ? ok(doc) : back;
 }

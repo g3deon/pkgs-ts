@@ -446,81 +446,44 @@ describe("receipt factors", () => {
     expect(RECEIPT_LIMITS.maxBytes).toBe(16384);
   });
 
-  it("blind: buildReceipt writes factors first, in RFC 8785 order, with the statement's bytes", () => {
-    const doc = value(
-      buildReceipt({
-        statement: stmt(true),
-        keyId: "k_p1",
-        assertion: ASSERTION,
-        factors: [{ type: FACTOR_OTP, proof: PROOF_BYTES }],
-      }),
-    );
+  // Changed by the founder's decision of 2026-12-05 (only the server puts factor proofs in a
+  // receipt): buildReceipt takes no factors and writes a factor statement's receipt without proofs.
+  it("blind: buildReceipt writes a factor statement's receipt without proofs, in RFC 8785 order", () => {
+    const doc = value(buildReceipt({ statement: stmt(true), keyId: "k_p1", assertion: ASSERTION }));
     expect(doc).toBe(
-      `{"factors":[{"proof":"${PROOF}","type":"otp"}],"keyId":"k_p1",` +
-        `"statement":${FACTORED_JSON},"webauthn":{"authenticatorData":"${AD}",` +
+      `{"keyId":"k_p1","statement":${FACTORED_JSON},"webauthn":{"authenticatorData":"${AD}",` +
         `"clientDataJSON":"${CDJ}","signature":"${SIG}"}}`,
     );
   });
 
-  it("blind: buildReceipt writes no factors member for an empty or left-out list", () => {
+  it("blind: buildReceipt writes no factors member for a plain statement", () => {
     const none = value(
       buildReceipt({ statement: stmt(false), keyId: "k_p1", assertion: ASSERTION }),
     );
-    const empty = value(
-      buildReceipt({ statement: stmt(false), keyId: "k_p1", assertion: ASSERTION, factors: [] }),
-    );
-    expect(empty).toBe(none);
     expect(none).toBe(
       `{"keyId":"k_p1","statement":${PLAIN_JSON},"webauthn":{"authenticatorData":"${AD}",` +
         `"clientDataJSON":"${CDJ}","signature":"${SIG}"}}`,
     );
   });
 
-  it("blind: buildReceipt refuses proofs that do not match the statement or the proof rules", () => {
+  it("blind: buildReceipt refuses any factors input as invalid_call input.factors", () => {
     const otp = { type: FACTOR_OTP, proof: PROOF_BYTES };
-    const cases: readonly [string, Result<string>][] = [
-      [
-        "factored, no proofs",
-        buildReceipt({ statement: stmt(true), keyId: "k_p1", assertion: ASSERTION }),
-      ],
-      [
-        "plain, one proof",
-        buildReceipt({
-          statement: stmt(false),
-          keyId: "k_p1",
-          assertion: ASSERTION,
-          factors: [otp],
-        }),
-      ],
-      [
-        "proof of 1025 bytes",
-        buildReceipt({
-          statement: stmt(true),
-          keyId: "k_p1",
-          assertion: ASSERTION,
-          factors: [{ type: FACTOR_OTP, proof: new Uint8Array(1025).fill(9) }],
-        }),
-      ],
-      [
-        "proof of 0 bytes",
-        buildReceipt({
-          statement: stmt(true),
-          keyId: "k_p1",
-          assertion: ASSERTION,
-          factors: [{ type: FACTOR_OTP, proof: new Uint8Array(0) }],
-        }),
-      ],
-      [
-        "unknown type",
-        buildReceipt({
-          statement: stmt(true),
-          keyId: "k_p1",
-          assertion: ASSERTION,
-          factors: [{ type: "sms", proof: PROOF_BYTES }],
-        }),
-      ],
-    ];
-    for (const [label, r] of cases) expect(r.ok, label).toBe(false);
+    for (const [label, s, factors] of [
+      ["factored, one proof", stmt(true), [otp]],
+      ["plain, one proof", stmt(false), [otp]],
+      ["plain, empty list", stmt(false), []],
+      ["factored, undefined", stmt(true), undefined],
+      ["proof of 1025 bytes", stmt(true), [{ type: FACTOR_OTP, proof: new Uint8Array(1025) }]],
+      ["unknown type", stmt(true), [{ type: "sms", proof: PROOF_BYTES }]],
+    ] as const) {
+      const input = { statement: s, keyId: "k_p1", assertion: ASSERTION, factors };
+      const r = buildReceipt(input as never);
+      expect(r.ok, label).toBe(false);
+      if (!r.ok) {
+        expect(r.error.kind, label).toBe("invalid_call");
+        expect(r.error.argument, label).toBe("input.factors");
+      }
+    }
   });
 
   it("blind: parseReceipt reads the proofs and the statement's factors", () => {
@@ -537,16 +500,11 @@ describe("receipt factors", () => {
     expect("factors" in v1.statement).toBe(false);
   });
 
-  it("blind: buildReceipt with factors reads back through parseReceipt", () => {
-    const doc = value(
-      buildReceipt({
-        statement: stmt(true),
-        keyId: "k_p1",
-        assertion: ASSERTION,
-        factors: [{ type: FACTOR_OTP, proof: PROOF_BYTES }],
-      }),
-    );
-    const r = value(parseReceipt(doc));
+  it("blind: a factor receipt from buildReceipt is Factors disagree until the server adds proofs", () => {
+    const doc = value(buildReceipt({ statement: stmt(true), keyId: "k_p1", assertion: ASSERTION }));
+    expectMalformed(parseReceipt(doc), "receipt", "Factors disagree");
+    const completed = `{"factors":[{"proof":"${PROOF}","type":"otp"}],${doc.slice(1)}`;
+    const r = value(parseReceipt(completed));
     expect(hex(r.factors?.[0]?.proof)).toBe(hex(PROOF_BYTES));
     expect(value(statementJson(r.statement))).toBe(FACTORED_JSON);
   });
