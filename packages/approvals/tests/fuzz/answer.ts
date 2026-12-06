@@ -5,6 +5,7 @@
  */
 import {
   argsHash,
+  checkClientData,
   jcs,
   parseReceipt,
   type Statement,
@@ -21,6 +22,7 @@ export interface StmtIn {
   readonly argsHash: string;
   readonly evidenceHash: string;
   readonly jobVersion: string;
+  readonly factors?: readonly string[];
   readonly nonce: string;
   readonly issuedAt: number;
   readonly expiresAt: number;
@@ -29,7 +31,13 @@ export interface StmtIn {
 export type Input =
   | { readonly op: "jcs"; readonly doc: string; readonly max: number }
   | { readonly op: "stmt"; readonly s: StmtIn }
-  | { readonly op: "receipt"; readonly doc: string };
+  | { readonly op: "receipt"; readonly doc: string }
+  | {
+      readonly op: "client";
+      readonly doc: string;
+      readonly challenge: string;
+      readonly origins: readonly string[];
+    };
 
 export type Answer = Record<string, unknown>;
 
@@ -46,6 +54,7 @@ export function toStatement(s: StmtIn): Statement {
     argsHash: unhex(s.argsHash),
     evidenceHash: unhex(s.evidenceHash),
     jobVersion: s.jobVersion,
+    ...(s.factors === undefined ? {} : { factors: s.factors }),
     nonce: unhex(s.nonce),
     issuedAt: s.issuedAt,
     expiresAt: s.expiresAt,
@@ -62,6 +71,8 @@ function fromStatement(s: Statement): StmtIn {
     argsHash: hex(s.argsHash),
     evidenceHash: hex(s.evidenceHash),
     jobVersion: s.jobVersion,
+    // Go writes the member only for a non-empty list (omitempty), in the struct's order.
+    ...(s.factors === undefined || s.factors.length === 0 ? {} : { factors: s.factors }),
     nonce: hex(s.nonce),
     issuedAt: s.issuedAt,
     expiresAt: s.expiresAt,
@@ -115,6 +126,25 @@ export function tsAnswer(input: Input): Answer {
         }
         set("keyId", r.value.keyId);
         put("s", fromStatement(r.value.statement));
+        if (r.value.factors !== undefined) {
+          put(
+            "proofs",
+            r.value.factors.map((f) => ({ type: f.type, proof: hex(f.proof) })),
+          );
+        }
+        return out;
+      }
+      case "client": {
+        const r = checkClientData(unhex(input.doc), {
+          challenge: unhex(input.challenge),
+          origins: input.origins,
+        });
+        // The oracle answers the check that failed, or the message of a refusal that is not one.
+        put("ok", r.ok);
+        if (!r.ok) {
+          if (r.error.check !== undefined) set("check", r.error.check);
+          else set("msg", r.error.message);
+        }
         return out;
       }
     }

@@ -550,3 +550,67 @@ export const badIdentifierArb: fc.Arbitrary<string> = fc.oneof(
     .tuple(identifierArb, pick([...INVISIBLE_POOL, " ", '"', "\\", "\u00e9"]))
     .map(([s, c]) => s + c),
 );
+
+/** A valid statement that requires the one-time code: the factors suite and `["otp"]`. */
+export const factorStatementArb: fc.Arbitrary<Statement> = statementArb.map((s) => ({
+  ...s,
+  suite: "webauthn-es256+factors",
+  factors: ["otp"],
+}));
+
+/** A valid statement, with or without second factors. */
+export const anyStatementArb: fc.Arbitrary<Statement> = fc.oneof(
+  { weight: 2, arbitrary: statementArb },
+  { weight: 1, arbitrary: factorStatementArb },
+);
+
+/** A factor list a statement or an expectation may be handed: valid, broken, or of another type. */
+export const factorListArb: fc.Arbitrary<unknown> = fc.oneof(
+  fc.constant(undefined),
+  fc.constant(["otp"]),
+  fc.constant([]),
+  fc.constantFrom(["otp", "otp"], ["OTP"], ["sms"], [""], ["otp", "sms"], ["a", "otp"], ["otp "]),
+  fc.array(fc.constantFrom("otp", "sms", "OTP", ""), { minLength: 0, maxLength: 6 }),
+  fc.array(fc.string({ maxLength: 4 }), { maxLength: 3 }),
+);
+
+/**
+ * A client data member name near one of the five names the checks read: another case, a Unicode
+ * spelling that folds to it, underscores and dashes, or a character that makes it another name.
+ */
+export const clientDataNameArb: fc.Arbitrary<string> = fc
+  .tuple(
+    fc.constantFrom("type", "challenge", "origin", "crossOrigin", "topOrigin", "extra"),
+    fc.array(fc.nat(6), { maxLength: 4 }),
+    fc.nat(1 << 16),
+  )
+  .map(([name, edits, seed]) => {
+    let out: string = name;
+    for (const [i, edit] of edits.entries()) {
+      const at = (seed + i * 7) % (out.length + 1);
+      const insert = (s: string) => out.slice(0, at) + s + out.slice(at);
+      switch (edit) {
+        case 0:
+          out = out.toUpperCase();
+          break;
+        case 1:
+          out = out.replace(/s/, "ſ").replace(/k/i, "K");
+          break;
+        case 2:
+          out = insert("_");
+          break;
+        case 3:
+          out = insert("-");
+          break;
+        case 4:
+          out = insert(["", " ", ".", "2", "​", "ı", "İ"][seed % 7] as string);
+          break;
+        case 5:
+          out = out.charAt(0).toUpperCase() + out.slice(1);
+          break;
+        default:
+          out = out.toLowerCase();
+      }
+    }
+    return out;
+  });

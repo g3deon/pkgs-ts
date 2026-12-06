@@ -11,8 +11,10 @@
 //
 //	version                        Go and Unicode versions (the fold table depends on Unicode)
 //	jcs      doc,max               jcs.Canonicalize, jcs.CanonicalizeArgs, approvals.ArgsHash
-//	stmt     s                     Statement.Bytes and Statement.Challenge
-//	receipt  doc                   approvals.ParseReceipt
+//	stmt     s                     Statement.Bytes and Statement.Challenge (factors included)
+//	receipt  doc                   approvals.ParseReceipt (the statement's factors and the proofs)
+//	client   doc,challenge,origins the client-data stage of webauthn.VerifyAssertion: the check that
+//	                               failed, "" when the stage passed
 //	perm     text                  permissions.Parse
 //	req      perm,res              permissions.NewRequirement
 //	set      doc,queries,cans,scopes,probes,catalogs
@@ -21,11 +23,14 @@
 //	catalog  doc                   permissions.ParseCatalog
 //
 // Build it with `just fuzz-diff`, which pins the toolchain (GOTOOLCHAIN=go1.27.4, the version the
-// fold table and the static fixtures were made with).
+// fold table and the static fixtures were made with), against approvals/v0.1.0 (see go.mod).
 package main
 
 import (
 	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -37,21 +42,29 @@ import (
 
 	"go.g3deon.com/pkgs/approvals"
 	"go.g3deon.com/pkgs/approvals/jcs"
+	"go.g3deon.com/pkgs/approvals/webauthn"
 	"go.g3deon.com/pkgs/permissions"
 )
 
 type stmtIn struct {
-	Suite        string `json:"suite"`
-	Deployment   string `json:"deployment"`
-	Host         string `json:"host"`
-	Proposal     string `json:"proposal"`
-	Capability   string `json:"capability"`
-	ArgsHash     string `json:"argsHash"`     // hex
-	EvidenceHash string `json:"evidenceHash"` // hex
-	JobVersion   string `json:"jobVersion"`
-	Nonce        string `json:"nonce"` // hex
-	IssuedAt     int64  `json:"issuedAt"`
-	ExpiresAt    int64  `json:"expiresAt"`
+	Suite        string   `json:"suite"`
+	Deployment   string   `json:"deployment"`
+	Host         string   `json:"host"`
+	Proposal     string   `json:"proposal"`
+	Capability   string   `json:"capability"`
+	ArgsHash     string   `json:"argsHash"`     // hex
+	EvidenceHash string   `json:"evidenceHash"` // hex
+	JobVersion   string   `json:"jobVersion"`
+	Factors      []string `json:"factors,omitempty"`
+	Nonce        string   `json:"nonce"` // hex
+	IssuedAt     int64    `json:"issuedAt"`
+	ExpiresAt    int64    `json:"expiresAt"`
+}
+
+// proofOut is a receipt's factor proof: its type and its bytes in hex.
+type proofOut struct {
+	Type  string `json:"type"`
+	Proof string `json:"proof"`
 }
 
 type request struct {
@@ -67,6 +80,10 @@ type request struct {
 	Scopes   []string    `json:"scopes"`
 	Probes   []string    `json:"probes"`
 	Catalogs []string    `json:"catalogs"` // hex
+
+	// client
+	Challenge string   `json:"challenge"` // hex
+	Origins   []string `json:"origins"`
 }
 
 type admitOut struct {
@@ -104,8 +121,12 @@ type response struct {
 	Challenge string `json:"challenge,omitempty"` // hex
 
 	// receipt
-	KeyID string  `json:"keyId,omitempty"`
-	S     *stmtIn `json:"s,omitempty"`
+	KeyID  string     `json:"keyId,omitempty"`
+	S      *stmtIn    `json:"s,omitempty"`
+	Proofs []proofOut `json:"proofs,omitempty"`
+
+	// client
+	Check string `json:"check,omitempty"`
 
 	// perm
 	Service string `json:"service,omitempty"`
@@ -173,7 +194,7 @@ func doJCS(q request) response {
 func toStatement(in *stmtIn) approvals.Statement {
 	var s approvals.Statement
 	s.Suite, s.Deployment, s.Host, s.Proposal = in.Suite, in.Deployment, in.Host, in.Proposal
-	s.Capability, s.JobVersion = in.Capability, in.JobVersion
+	s.Capability, s.JobVersion, s.Factors = in.Capability, in.JobVersion, in.Factors
 	// A hash of another length than 32 cannot be a [32]byte: the TypeScript side refuses it as
 	// invalid_call, and the driver only sends 32-byte hashes here.
 	copy(s.ArgsHash[:], unhex(in.ArgsHash))
@@ -187,7 +208,7 @@ func toStatement(in *stmtIn) approvals.Statement {
 func fromStatement(s approvals.Statement) *stmtIn {
 	return &stmtIn{
 		Suite: s.Suite, Deployment: s.Deployment, Host: s.Host, Proposal: s.Proposal,
-		Capability: s.Capability, JobVersion: s.JobVersion,
+		Capability: s.Capability, JobVersion: s.JobVersion, Factors: s.Factors,
 		ArgsHash: hex.EncodeToString(s.ArgsHash[:]), EvidenceHash: hex.EncodeToString(s.EvidenceHash[:]),
 		Nonce: hex.EncodeToString(s.Nonce), IssuedAt: s.IssuedAt.Unix(), ExpiresAt: s.ExpiresAt.Unix(),
 	}
@@ -215,8 +236,45 @@ func doReceipt(q request) response {
 	if err == nil {
 		r.KeyID = rc.KeyID
 		r.S = fromStatement(rc.Statement)
+		for _, f := range rc.Factors {
+			r.Proofs = append(r.Proofs, proofOut{Type: f.Type, Proof: hex.EncodeToString(f.Proof)})
+		}
 	}
 	return r
+}
+
+// clientKey is any P-256 key: the client-data stage runs before the signature is looked at, and a
+// dummy assertion never gets that far.
+var clientKey = func() *ecdsa.PublicKey {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	return &k.PublicKey
+}()
+
+// doClient runs webauthn.VerifyAssertion on the client data with a dummy authenticator data and
+// signature, and answers the client-data check that failed: "" when the stage passed and the next
+// one (authenticatorData) refused the dummy.
+func doClient(q request) response {
+	_, err := webauthn.VerifyAssertion(
+		webauthn.Assertion{ClientDataJSON: unhex(q.Doc), AuthenticatorData: []byte{1}, Signature: []byte{1}},
+		clientKey,
+		webauthn.Options{Challenge: unhex(q.Challenge), RPID: "example.org", Origins: q.Origins, RequireUV: true},
+	)
+	if err == nil {
+		panic("a dummy assertion verified")
+	}
+	_, rest, found := strings.Cut(err.Error(), " check=")
+	if !found {
+		// Not a client-data answer (an invalid call): the driver compares the message.
+		return response{Msg: err.Error()}
+	}
+	check, _, _ := strings.Cut(rest, " ")
+	if check == "authenticatorData" {
+		check = ""
+	}
+	return response{OK: check == "", Check: check}
 }
 
 func doPerm(q request) response {
@@ -346,6 +404,8 @@ func answer(line []byte) (r response) {
 		return doStmt(q)
 	case "receipt":
 		return doReceipt(q)
+	case "client":
+		return doClient(q)
 	case "perm":
 		return doPerm(q)
 	case "req":
