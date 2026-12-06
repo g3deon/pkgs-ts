@@ -23,9 +23,6 @@ import { utf8 } from "./bytes.js";
 /** The symbol Node's and Bun's `util.inspect` look up, without importing `node:util`. */
 const INSPECT = Symbol.for("nodejs.util.inspect.custom");
 
-/** The latest second RFC 3339 can write with a four-digit year, as Go's time formatting does. */
-const MAX_RFC3339 = 253402300799;
-
 /**
  * A string as JSON quotes it, every character outside printable ASCII escaped, so a value set by hand
  * cannot split a log line or reorder it.
@@ -53,11 +50,38 @@ function textSize(text: unknown): string {
   return typeof text === "string" ? `${utf8(text).length} bytes` : "not text";
 }
 
-/** A time in UTC, whole seconds, as Go prints it; the number itself past RFC 3339's years. */
+/** The calendar date of a day count from 1970-01-01, proleptic Gregorian (Hinnant's civil_from_days). */
+function civil(days: number): readonly [number, number, number] {
+  const z = days + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor(
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+  );
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp < 10 ? mp + 3 : mp - 9;
+  return [yoe + era * 400 + (month <= 2 ? 1 : 0), month, day];
+}
+
+const two = (n: number): string => String(n).padStart(2, "0");
+
+/**
+ * A time in UTC, whole seconds, as Go's time formatting prints it (RFC 3339): a year has at least
+ * four digits and all of them past 9999 (10000-01-01T00:00:00Z), as Go writes it. Every safe integer
+ * from 0 is exact (the arithmetic stays below 2^53); a negative time, which no parsed value holds, is
+ * the number.
+ */
 function seconds(time: unknown): string {
   if (typeof time !== "number" || !Number.isSafeInteger(time)) return "not a time";
-  if (time < 0 || time > MAX_RFC3339) return String(time);
-  return new Date(time * 1000).toISOString().replace(".000Z", "Z");
+  if (time < 0) return String(time);
+  const sod = time % 86400;
+  const [y, m, d] = civil((time - sod) / 86400);
+  return (
+    `${String(y).padStart(4, "0")}-${two(m)}-${two(d)}T` +
+    `${two(Math.floor(sod / 3600))}:${two(Math.floor(sod / 60) % 60)}:${two(sod % 60)}Z`
+  );
 }
 
 /** A whole number, or a note that it is not one. */

@@ -148,7 +148,7 @@ describe("a parsed statement prints redacted", () => {
     const t = inspect(s);
     expect(t).toContain(`host: "a\\"b\\u000ac\\u202e"`);
     expect(t).toContain("nonce: not bytes");
-    expect(t).toContain("issuedAt: 9007199254740991");
+    expect(t).toContain("issuedAt: 285428751-11-12T07:36:31Z");
     expect(t).toContain("expiresAt: not a time");
     expect(t).toContain(`factors: [otp, "a b"]`);
     expect(t).not.toContain("AAAA-secret");
@@ -158,6 +158,25 @@ describe("a parsed statement prints redacted", () => {
   it("prints as Go's print.go does inside a result", () => {
     const result = parseStatement(doc);
     expect(inspect(result).replace(/\s+/g, " ")).toBe(`{ ok: true, value: ${STATEMENT_TEXT} }`);
+  });
+});
+
+describe("a printed time is Go's RFC 3339 text", () => {
+  // From time.Unix(t, 0).UTC().Format(time.RFC3339) under go1.27.4.
+  const go: readonly (readonly [number, string])[] = [
+    [951782400, "2000-02-29T00:00:00Z"],
+    [4107542400, "2100-03-01T00:00:00Z"],
+    [99999999999, "5138-11-16T09:46:39Z"],
+    [253402300799, "9999-12-31T23:59:59Z"],
+    [253402300800, "10000-01-01T00:00:00Z"],
+    [8640000000000, "275760-09-13T00:00:00Z"],
+    [9007199254740991, "285428751-11-12T07:36:31Z"],
+  ];
+  it.each(go)("prints %d as %s", (time, want) => {
+    const s = must(
+      parseStatement(must(statementJson(statement({ issuedAt: 0, expiresAt: time })))),
+    );
+    expect(inspect(s)).toContain(`expiresAt: ${want}}`);
   });
 });
 

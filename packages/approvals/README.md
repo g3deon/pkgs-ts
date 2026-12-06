@@ -475,7 +475,12 @@ failed factor check (91919), a manifest) are not defined here.
   what they were (tests and a fast-check property hold it). `JSON.stringify` of a value still writes its
   bytes: that is the wire, not a log line. A copy (`{ ...statement }`) is a plain object again, an object
   you build yourself was never marked, and a browser's developer tools show an object's members
-  whatever it defines, so do not log these values in the browser.
+  whatever it defines, so do not log these values in the browser. Other printers also show the bytes,
+  because they read an object's members and not its printing form: `console.dir`, Node's report of an
+  uncaught error or rejection that carries the value (directly, as a property or as `cause`),
+  `util.inspect(x, { customInspect: false })`, the messages of `node:assert`, Bun's `console.table`
+  and `Bun.inspect.table`, and a test runner's diff of a failed equality. Keep these values out of
+  all of them.
 
 ## Compatibility with the Go twin
 
