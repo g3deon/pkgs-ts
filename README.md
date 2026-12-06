@@ -79,17 +79,17 @@ macOS, Node 24.19.0, Bun 1.4.4) gave, in Node:
 
 | | Median |
 |---|---:|
-| `allows` (a permission check) | 6 to 19 ns, no allocation |
+| `allows` (a permission check) | 6 to 18 ns, no allocation |
 | `parseSet`, a typical set of 28 entries | 10 µs |
-| `jcs.parse`, 100 B of arguments | 0.71 µs (`JSON.parse`: 0.25 µs) |
+| `jcs.parse`, 100 B of arguments | 0.71 µs (`JSON.parse`: 0.24 µs) |
 | `argsHash`, 100 B of arguments | 2.2 µs |
 | `statementChallenge` | 2.3 µs |
 | `reviewApproval`, typical | 10 µs |
-| Bundle, minified and gzipped | 9.9 KB approvals, 7.7 KB permissions, no dependency |
+| Bundle, minified and gzipped | 12.0 KB approvals, 7.7 KB permissions, no dependency |
 
-Every benchmark kept in the repository comes from this one machine, at rest (a median of 3.5 percent
-busy under Node and 5 under Bun) and plugged in; the runs of one line differ from each other by a
-median of 11 percent under Node and 12 under Bun. Compare lines of one table, never sessions or
+Every benchmark kept in the repository comes from this one machine, at rest (a median of 1.5 percent
+busy under Node and 1 under Bun) and plugged in; the runs of one line differ from each other by a
+median of 3 percent under Node and under Bun. Compare lines of one table, never sessions or
 machines. Each package's README has the full table, what it was compared with, and what each
 optimization cost or gained; a claim that a benchmark did not reproduce was taken out.
 

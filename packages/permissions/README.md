@@ -424,44 +424,44 @@ Measured by `scripts/bench-save.sh` (`bench/run.ts`, mitata, on the built packag
 Bun, five interleaved runs each) on an Apple M5, macOS, Node v24.19.0 and Bun 1.4.4, at rest and
 plugged in, on 2026-12-05. Every benchmark kept in the repository comes from this one machine. Each cell
 is the median over the runs of mitata's median sample. The runs of one line differ from each other by a
-median of 11 percent under Node and 12 under Bun (the spread of each line is in
+median of 3 percent under Node and under Bun (the spread of each line is in
 [`docs/bench/results.md`](../../docs/bench/results.md), with the raw output); compare lines of one
 table, never one session with another. A case that allocates (a requirement, a coverage, a parsed set) moves with the garbage
 collector.
 
 | Case | Node | Bun |
 |---|---:|---:|
-| allows, a list holds the resource (no denials) | 12.7 ns | 15.9 ns |
-| allows, a list does not hold it (no denials) | 18.9 ns | 22.9 ns |
-| allows, an own grant on an owned resource | 7.96 ns | 6.14 ns |
-| allows, a requirement with no scope | 5.97 ns | 9.72 ns |
-| allows, a list hit with denials in the set | 15.2 ns | 22.8 ns |
-| allows, refused by a denial | 10.2 ns | 22.0 ns |
-| denies | 9.83 ns | 22.6 ns |
-| set.can, a granted text | 6.16 ns | 10.6 ns |
-| set.can, an absent text | 2.54 ns | 2.76 ns |
-| coverage.covers | 15.9 ns | 26.8 ns |
-| newRequirement(permission, resource) | 346.5 ns | 172.4 ns |
-| requirement.on(resource) | 38.8 ns | 36.0 ns |
-| requirement.on(resource).owned(true) | 69.6 ns | 57.6 ns |
-| set.coverage(permission) | 219.6 ns | 140.6 ns |
-| set.denied(permission) | 182.1 ns | 118.0 ns |
-| parseSet, typical (28 entries, 710 bytes) | 10.1 µs | 6.69 µs |
-| parseSet, the largest document (1020 KiB of full grants) | 11.7 ms | 19.6 ms |
-| set.toCanonicalJSON, typical | 1.50 µs | 962.9 ns |
-| parseCatalog, 24 permissions | 11.2 µs | 10.1 µs |
-| newCatalog, 24 permissions | 3.70 µs | 4.78 µs |
+| allows, a list holds the resource (no denials) | 11.3 ns | 15.8 ns |
+| allows, a list does not hold it (no denials) | 17.6 ns | 23.2 ns |
+| allows, an own grant on an owned resource | 7.49 ns | 6.12 ns |
+| allows, a requirement with no scope | 5.52 ns | 9.63 ns |
+| allows, a list hit with denials in the set | 13.5 ns | 22.3 ns |
+| allows, refused by a denial | 9.98 ns | 22.0 ns |
+| denies | 9.07 ns | 22.3 ns |
+| set.can, a granted text | 6.03 ns | 10.6 ns |
+| set.can, an absent text | 2.42 ns | 2.76 ns |
+| coverage.covers | 15.6 ns | 26.2 ns |
+| newRequirement(permission, resource) | 341.8 ns | 164.5 ns |
+| requirement.on(resource) | 37.5 ns | 35.1 ns |
+| requirement.on(resource).owned(true) | 66.0 ns | 55.8 ns |
+| set.coverage(permission) | 223.2 ns | 133.2 ns |
+| set.denied(permission) | 177.8 ns | 109.5 ns |
+| parseSet, typical (28 entries, 710 bytes) | 10.1 µs | 6.49 µs |
+| parseSet, the largest document (1020 KiB of full grants) | 12.8 ms | 19.5 ms |
+| set.toCanonicalJSON, typical | 1.53 µs | 955.1 ns |
+| parseCatalog, 24 permissions | 11.2 µs | 9.97 µs |
+| newCatalog, 24 permissions | 3.79 µs | 4.75 µs |
 
 Against the engine's own `JSON.parse` on the same text (which reads far less: no grammar, no caps, no
-scopes), in Node: `parseSet` of a 64 KiB document of 746 entries takes 837.1 µs where `JSON.parse` of
-the same text takes 147.3 µs.
+scopes), in Node: `parseSet` of a 64 KiB document of 746 entries takes 833.8 µs where `JSON.parse` of
+the same text takes 146.9 µs.
 
 The hot paths (`allows`, `denies`, `can`, `covers`) are a few `Map` lookups and a binary search, and they
 allocate nothing: `tests/allocation.test.ts` runs 400,000 rounds of all of them and counts zero garbage
 collections, and counts some in a control that does allocate. The texts a set and a requirement look up
 are internalized when they are built, because a string built by concatenation (the `.all` and `.own`
-keys) is slow as a `Map` key: in the group `intern` of the benchmark, the same lookups take 564 ns with
-concatenated keys against 248 ns with interned ones in Node (430 against 323 ns in Bun; keys cut from a
+keys) is slow as a `Map` key: in the group `intern` of the benchmark, the same lookups take 523 ns with
+concatenated keys against 243 ns with interned ones in Node (428 against 328 ns in Bun; keys cut from a
 larger text were measured too and are not slower). That is why building costs hundreds of nanoseconds
 and checking costs a few to tens. `set.can` is fastest with a
 string literal; a text made at run time is hashed once per call.

@@ -2,7 +2,7 @@ Bundled with bun 1.4.4 (`bun build --target browser --format esm`, then `--minif
 
 | Entry point | Bundled | Minified | Min + gzip | Min + brotli |
 | --- | ---: | ---: | ---: | ---: |
-| `@g3deon/approvals` | 49,602 B | 28,193 B | 9,947 B | 8,684 B |
+| `@g3deon/approvals` | 60,660 B | 34,885 B | 12,042 B | 10,620 B |
 | `@g3deon/approvals/jcs` | 24,707 B | 13,256 B | 4,880 B | 4,238 B |
 | `@g3deon/permissions` | 46,311 B | 25,731 B | 7,710 B | 6,990 B |
 
