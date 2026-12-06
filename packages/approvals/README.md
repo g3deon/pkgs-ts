@@ -236,8 +236,9 @@ clock, and returns the first failure of these checks, in the order the Go verifi
 1. the policy, the clock and the expectation are valid (`invalid_config`, `invalid_call`): the
    expectation names the deployment, host, proposal, capability and job version, the evidence is a
    `Uint8Array` (`want.Evidence`: an action with no evidence passes empty bytes), its nonce, issue time
-   and expiry are all set or all unset, and its factors are known types, each once, at most 4
-   (`want.Factors`);
+   and expiry are all set or all unset, its factors are known types, each once, at most 4
+   (`want.Factors`), and the ceremony gate holds: `factorsConfirmed` is exactly `true` when factors are
+   declared, and left out or `false` when none are (`expect.factorsConfirmed`);
 2. the arguments are acceptable (`invalid_args`);
 3. the statement parses (`malformed`);
 4. its suite is `webauthn-es256` or `webauthn-es256+factors` (`unsupported_suite`);
@@ -272,6 +273,19 @@ founder on 2026-12-05). Go's `Expected.Factors` pairs each type with a `Check`, 
 secret (an OTP secret, say), and that secret must never be in the browser. So the package has no
 `check` function and checks no proof: the calling system's server sends the code, checks it and makes
 the proof that goes into the receipt (see "Receipt and client data").
+
+`options.expect.factorsConfirmed` is the ceremony gate (decided by the founder on 2026-12-05). A
+factor statement must not reach a passkey before its code was checked, and the package cannot see
+that happen, so the app says so explicitly: it sets `factorsConfirmed: true` only after its own server
+has confirmed the person's code for this approval. When `factors` declares a factor, anything but
+`true` (left out, `false`, `"true"`, `1`, any other value) is `invalid_call`
+`argument=expect.factorsConfirmed`. When `factors` declares none, `factorsConfirmed` must be left out or
+`false`, and `true` is the same refusal, so an app confused about which flow it is in is caught. It is
+`invalid_call`, as a missing or wrong expectation member is, and it is judged in step 1, before the
+arguments and the statement are read. Since the statement must require exactly the declared factors,
+a factor statement never passes the review without `factorsConfirmed: true`. The flow for a factor
+statement is therefore: the person enters the code, the app's server confirms it, the app calls
+`reviewApproval` with `factorsConfirmed: true`, shows the display, and only then starts the ceremony.
 
 On success the review gives the parsed `statement`, the recomputed `challenge` (the bytes for
 `publicKey.challenge`), the exact `canonical` texts of the statement and the arguments, the same two

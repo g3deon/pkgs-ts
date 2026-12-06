@@ -426,6 +426,74 @@ describe("second factors under fuzzing (DEVOPS-575)", () => {
     TIMEOUT,
   );
 
+  // Decided by the founder on 2026-12-05: a required ceremony gate.
+  it(
+    "a factor statement never passes review without factorsConfirmed: true, nor a plain one with it",
+    () => {
+      const now = 1_800_000_000;
+      const absent = Symbol("absent");
+      fc.assert(
+        fc.property(
+          anyStatementArb,
+          factorListArb,
+          fc.oneof(
+            fc.constant<unknown>(absent),
+            fc.constant<unknown>(undefined),
+            fc.boolean(),
+            fc.constantFrom<unknown>("true", "false", 1, 0, null, [true], {}),
+            fc.anything(),
+          ),
+          (s0, factors, confirmed) => {
+            const args = '{"id":1}';
+            const hash = argsHash(args);
+            if (!hash.ok) return;
+            const evidence = new Uint8Array([1]);
+            const s = {
+              ...s0,
+              argsHash: hash.value,
+              evidenceHash: evidenceHash(evidence),
+              issuedAt: now - 5,
+              expiresAt: now + 60,
+            };
+            const challenge = statementChallenge(s);
+            const json = statementJson(s);
+            if (!challenge.ok || !json.ok) return;
+            const expect_: Record<string, unknown> = {
+              deployment: s.deployment,
+              host: s.host,
+              proposal: s.proposal,
+              capability: s.capability,
+              jobVersion: s.jobVersion,
+              ...(factors === undefined ? {} : { factors }),
+              ...(confirmed === absent ? {} : { factorsConfirmed: confirmed }),
+            };
+            const review = reviewApproval(
+              { statement: json.value, args, evidence, challenge: challenge.value },
+              { now, expect: expect_ as unknown as Expectation },
+            );
+            const required = s.factors !== undefined;
+            if (review.ok) {
+              expect(confirmed === true).toBe(required);
+              expect(review.value.statement.factors !== undefined).toBe(required);
+            }
+            // And the gate opens for the one right answer: declared factors, confirmed.
+            const declaredOtp =
+              Array.isArray(factors) && factors.length === 1 && factors[0] === "otp";
+            const declaredNone =
+              factors === undefined || (Array.isArray(factors) && factors.length === 0);
+            const passes = required
+              ? declaredOtp && confirmed === true
+              : declaredNone &&
+                (confirmed === absent || confirmed === undefined || confirmed === false);
+            expect(review.ok).toBe(passes);
+          },
+        ),
+        params(RUNS),
+      );
+    },
+    TIMEOUT,
+  );
+
   // Decided by the founder on 2026-12-05: only the server puts factor proofs in a receipt.
   it(
     "a receipt reads back to its statement once the server adds the proofs, and takes no factors input",

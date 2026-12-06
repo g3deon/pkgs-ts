@@ -120,6 +120,15 @@ export interface ExpectedAction {
    * that goes into the receipt; the app only declares which factors the action needs, fail-closed.
    */
   readonly factors?: readonly string[] | undefined;
+  /**
+   * The ceremony gate (decided by the founder on 2026-12-05): `true` exactly when the app's own server
+   * has confirmed the person's code for this approval, and set only then. When `factors` declares a
+   * factor, the review refuses anything but `true`: left out, `false` or a value that is not a
+   * boolean is `invalid_call` "expect.factorsConfirmed", so a factor statement never reaches a passkey
+   * before its code was checked. When `factors` declares none, it must be left out or `false`: `true`
+   * is the same refusal, so an app confused about which flow it is in is caught. Read once.
+   */
+  readonly factorsConfirmed?: boolean | undefined;
 }
 
 /**
@@ -184,21 +193,23 @@ const EXPECTATION_MEMBERS: readonly string[] = [
   "capability",
   "jobVersion",
   "factors",
+  "factorsConfirmed",
   "nonce",
   "issuedAt",
   "expiresAt",
 ];
 
-/** The expectation as the review uses it: the factors read once, sorted as a statement's are. */
+/** The expectation as the review uses it: each member read once, the factors sorted as a statement's are. */
 type CheckedExpectation = Expectation & { readonly factorTypes: readonly string[] };
 
 /**
  * The expectation, held to what Go's `Verify` holds `want` (and the evidence) to, in Go's order: the
  * action is complete, the evidence is bytes, the binding is all or none, and the factors are known
- * types, each once. It also refuses a member this package does not know, which in an object a caller
- * builds by hand is a misspelling (`capabilty`) that would otherwise leave the real member unset. The
- * pair names the argument as Go does, never the value. The factors are read once, into a copy, so the
- * list compared is the list judged.
+ * types, each once; then the ceremony gate, which Go does not have: `factorsConfirmed` is `true`
+ * exactly when factors are declared. It also refuses a member this package does not know, which in an
+ * object a caller builds by hand is a misspelling (`capabilty`) that would otherwise leave the real
+ * member unset. The pair names the argument as Go does, never the value. Every member is read once,
+ * into a snapshot, so what is compared is what was judged, whatever a getter or a Proxy does.
  */
 function checkExpectation(expect: Expectation, evidence: unknown): Result<CheckedExpectation> {
   if (typeof expect !== "object" || expect === null)
@@ -206,6 +217,18 @@ function checkExpectation(expect: Expectation, evidence: unknown): Result<Checke
   for (const name of Object.keys(expect)) {
     if (!EXPECTATION_MEMBERS.includes(name)) return fail("invalid_call", { argument: "expect" });
   }
+  const e = {
+    deployment: expect.deployment,
+    host: expect.host,
+    proposal: expect.proposal,
+    capability: expect.capability,
+    jobVersion: expect.jobVersion,
+    factors: expect.factors,
+    factorsConfirmed: expect.factorsConfirmed as unknown,
+    nonce: expect.nonce,
+    issuedAt: expect.issuedAt,
+    expiresAt: expect.expiresAt,
+  };
   for (const [name, argument] of [
     ["deployment", "want.Deployment"],
     ["host", "want.Host"],
@@ -213,32 +236,38 @@ function checkExpectation(expect: Expectation, evidence: unknown): Result<Checke
     ["capability", "want.Capability"],
     ["jobVersion", "want.JobVersion"],
   ] as const) {
-    if (!isValidText(expect[name])) return fail("invalid_call", { argument });
+    if (!isValidText(e[name])) return fail("invalid_call", { argument });
   }
   // Go's want.Evidence: nil is a caller who forgot it; an action with no evidence passes empty bytes.
   if (!(evidence instanceof Uint8Array)) return fail("invalid_call", { argument: "want.Evidence" });
-  const bound = [
-    expect.nonce !== undefined,
-    expect.issuedAt !== undefined,
-    expect.expiresAt !== undefined,
-  ];
+  const bound = [e.nonce !== undefined, e.issuedAt !== undefined, e.expiresAt !== undefined];
   if (bound.some((set) => set) && !bound.every((set) => set)) {
     const names = ["want.Nonce", "want.IssuedAt", "want.ExpiresAt"];
     return fail("invalid_call", { argument: names[bound.indexOf(false)] as string });
   }
-  if (expect.nonce !== undefined && !(expect.nonce instanceof Uint8Array)) {
+  if (e.nonce !== undefined && !(e.nonce instanceof Uint8Array)) {
     return fail("invalid_call", { argument: "want.Nonce" });
   }
   for (const [time, argument] of [
-    [expect.issuedAt, "want.IssuedAt"],
-    [expect.expiresAt, "want.ExpiresAt"],
+    [e.issuedAt, "want.IssuedAt"],
+    [e.expiresAt, "want.ExpiresAt"],
   ] as const) {
     if (time !== undefined && !Number.isSafeInteger(time))
       return fail("invalid_call", { argument });
   }
-  const factorTypes = declaredFactors(expect.factors);
+  const factorTypes = declaredFactors(e.factors);
   if (factorTypes === undefined) return fail("invalid_call", { argument: "want.Factors" });
-  return ok({ ...expect, factorTypes });
+  // The ceremony gate: exactly `true` with declared factors, left out or `false` without. A missing
+  // confirmation is reported as a missing expectation is: invalid_call naming the member.
+  const confirmed = e.factorsConfirmed;
+  if (
+    (confirmed !== undefined && typeof confirmed !== "boolean") ||
+    (factorTypes.length > 0 && confirmed !== true) ||
+    (factorTypes.length === 0 && confirmed === true)
+  ) {
+    return fail("invalid_call", { argument: "expect.factorsConfirmed" });
+  }
+  return ok({ ...e, factorsConfirmed: confirmed, factorTypes } as CheckedExpectation);
 }
 
 /**
@@ -279,7 +308,8 @@ function mismatch(field: string): Result<never> {
  *    the evidence is a `Uint8Array` (`want.Evidence`); the expectation has its nonce, `issuedAt` and
  *    `expiresAt` all set or all unset, naming the first unset one as Go does (`want.Nonce`,
  *    `want.IssuedAt`, `want.ExpiresAt`); its factors are known types, each once, at most 4
- *    (`want.Factors`);
+ *    (`want.Factors`); the ceremony gate: `factorsConfirmed` is exactly `true` when factors are
+ *    declared and left out or `false` when none are (`expect.factorsConfirmed`);
  * 2. the arguments are acceptable (`invalid_args`);
  * 3. the statement parses (`malformed`);
  * 4. its suite is `webauthn-es256` or `webauthn-es256+factors` (`unsupported_suite`);

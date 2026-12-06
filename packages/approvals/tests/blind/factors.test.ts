@@ -230,7 +230,9 @@ const ACTION = {
   capability: "crm.contacts.update",
   jobVersion: "7",
 };
-const WITH_OTP: Expectation = { ...ACTION, factors: [FACTOR_OTP] };
+// Changed by the founder's decision of 2026-12-05 (a required ceremony gate): an app that declares a
+// factor passes factorsConfirmed: true once its server has confirmed the code.
+const WITH_OTP: Expectation = { ...ACTION, factors: [FACTOR_OTP], factorsConfirmed: true };
 const WITHOUT: Expectation = { ...ACTION };
 
 function request(s: Statement, over: Partial<ApprovalRequest> = {}): ApprovalRequest {
@@ -737,7 +739,7 @@ describe("review factors", () => {
     const binding = { nonce: new Uint8Array(16).fill(8), issuedAt: ISSUED, expiresAt: EXPIRES };
     expectMismatch(review(request(stmt(true)), { ...ACTION, ...binding }), "factors");
     expectMismatch(
-      review(request(stmt(true)), { ...ACTION, factors: [FACTOR_OTP], ...binding }),
+      review(request(stmt(true)), { ...WITH_OTP, ...binding }),
       "nonce",
       "factors agree, so the nonce is next",
     );

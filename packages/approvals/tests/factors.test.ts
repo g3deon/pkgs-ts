@@ -449,7 +449,7 @@ describe("reviewApproval with factors", () => {
 
   it("accepts a factor statement the app declares, and shows its factors", () => {
     const s = bound(factorStatement());
-    const got = review(s, { ...expectAction, factors: ["otp"] });
+    const got = review(s, { ...expectAction, factors: ["otp"], factorsConfirmed: true });
     expect(failure(got)).toBe("ok");
     if (got.ok) {
       expect(got.value.statement.factors).toEqual(["otp"]);
@@ -465,9 +465,11 @@ describe("reviewApproval with factors", () => {
     expect(failure(review(bound(factorStatement()), { ...expectAction, factors: [] }))).toBe(
       "91903 The approval is for another action field=factors",
     );
-    expect(failure(review(bound(statement()), { ...expectAction, factors: ["otp"] }))).toBe(
-      "91903 The approval is for another action field=factors",
-    );
+    expect(
+      failure(
+        review(bound(statement()), { ...expectAction, factors: ["otp"], factorsConfirmed: true }),
+      ),
+    ).toBe("91903 The approval is for another action field=factors");
     expect(failure(review(bound(statement()), { ...expectAction, factors: [] }))).toBe("ok");
   });
 
@@ -524,6 +526,101 @@ describe("reviewApproval with factors", () => {
     // Empty evidence is evidence.
     const empty = { ...s, evidenceHash: evidenceHash(new Uint8Array(0)) };
     expect(failure(review(empty, expectAction, { evidence: new Uint8Array(0) }))).toBe("ok");
+  });
+});
+// Decided by the founder on 2026-12-05: a required ceremony gate. The app passes
+// expect.factorsConfirmed === true only after its server has confirmed the code; the review refuses a
+// factor statement without it, and refuses true for a statement without factors.
+describe("reviewApproval's ceremony gate, expect.factorsConfirmed", () => {
+  const args = `{"contactId":"c_42"}`;
+  const evidence = text("evidence");
+  const action = {
+    deployment: "mejia-prod",
+    host: "host_01",
+    proposal: "p_123",
+    capability: "crm.contacts.update",
+    jobVersion: "7",
+  };
+  const bound = (s: Statement): Statement => ({
+    ...s,
+    argsHash: must(argsHash(args)),
+    evidenceHash: evidenceHash(evidence),
+  });
+  const review = (s: Statement, expect: Record<string, unknown>, overrides = {}) =>
+    reviewApproval(
+      {
+        statement: must(statementJson(s)),
+        args,
+        evidence,
+        challenge: must(statementChallenge(s)),
+        ...overrides,
+      } as never,
+      { now: 1764699900, expect: expect as never },
+    );
+  const GATE = "91916 Invalid call to approvals argument=expect.factorsConfirmed";
+
+  it("passes a factor statement only with factorsConfirmed exactly true", () => {
+    const s = bound(factorStatement());
+    expect(failure(review(s, { ...action, factors: ["otp"], factorsConfirmed: true }))).toBe("ok");
+    for (const confirmed of [undefined, false, "true", 1, null, {}, [true], new Boolean(true)]) {
+      const expect_ = { ...action, factors: ["otp"], factorsConfirmed: confirmed };
+      expect(failure(review(s, expect_)), String(confirmed)).toBe(GATE);
+    }
+    // Left out entirely.
+    expect(failure(review(s, { ...action, factors: ["otp"] }))).toBe(GATE);
+  });
+
+  it("refuses true for a statement without factors, and takes false or nothing", () => {
+    const s = bound(statement());
+    expect(failure(review(s, { ...action, factorsConfirmed: true }))).toBe(GATE);
+    expect(failure(review(s, { ...action, factors: [], factorsConfirmed: true }))).toBe(GATE);
+    expect(failure(review(s, { ...action, factorsConfirmed: false }))).toBe("ok");
+    expect(failure(review(s, { ...action, factors: [], factorsConfirmed: false }))).toBe("ok");
+    expect(failure(review(s, action))).toBe("ok");
+    for (const confirmed of ["false", 0, null]) {
+      expect(
+        failure(review(s, { ...action, factorsConfirmed: confirmed })),
+        String(confirmed),
+      ).toBe(GATE);
+    }
+  });
+
+  it("catches an app that confirms factors it does not declare, whatever the statement", () => {
+    expect(failure(review(bound(factorStatement()), { ...action, factorsConfirmed: true }))).toBe(
+      GATE,
+    );
+    // Without the confirmation, an undeclared factor statement stays mismatch factors.
+    expect(failure(review(bound(factorStatement()), action))).toBe(
+      "91903 The approval is for another action field=factors",
+    );
+    // A declared factor the statement drops is still a downgrade.
+    expect(
+      failure(review(bound(statement()), { ...action, factors: ["otp"], factorsConfirmed: true })),
+    ).toBe("91903 The approval is for another action field=factors");
+  });
+
+  it("judges the gate after want.Factors and before the arguments and the statement", () => {
+    const s = bound(factorStatement());
+    expect(failure(review(s, { ...action, factors: ["sms"], factorsConfirmed: "x" }))).toBe(
+      "91916 Invalid call to approvals argument=want.Factors",
+    );
+    expect(failure(review(s, { ...action, factors: ["otp"] }, { args: "{" }))).toBe(GATE);
+    expect(failure(review(s, { ...action, factors: ["otp"] }, { statement: "{}" }))).toBe(GATE);
+  });
+
+  it("reads factorsConfirmed once, as it reads the factors", () => {
+    let reads = 0;
+    const expect_ = {
+      ...action,
+      factors: ["otp"],
+      get factorsConfirmed() {
+        reads++;
+        return reads === 1;
+      },
+    };
+    const got = review(bound(factorStatement()), expect_);
+    expect(reads).toBe(1);
+    expect(failure(got)).toBe("ok");
   });
 });
 // Decided by the founder on 2026-12-05: expect.factors is the factor types alone, fail-closed, and

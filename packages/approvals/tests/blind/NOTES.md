@@ -258,3 +258,7 @@ changes, not blind-test failures: the earlier assertions matched the design they
   refuses any `factors` input as `invalid_call` `input.factors`, and that `parseReceipt` refuses the
   receipt with `Factors disagree` until the server's proofs are added. The `parseReceipt` tests, which
   read the full Go wire shape, are unchanged.
+- **A required ceremony gate.** In `factors.test.ts`, the expectation that declares `otp`
+  (`WITH_OTP`, and the bound one of "factors are compared before the nonce binding") now carries
+  `factorsConfirmed: true`, which an app passes only once its server has confirmed the code. Without
+  it every such review is `invalid_call` `expect.factorsConfirmed`. No assertion changed.

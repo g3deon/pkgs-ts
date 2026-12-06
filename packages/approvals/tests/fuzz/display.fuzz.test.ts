@@ -304,7 +304,10 @@ describe("the display (M-5) shows the second factors", () => {
           fc.pre(plain !== undefined && factored !== undefined);
           if (plain === undefined || factored === undefined) return;
           const a = reviewApproval(plain, { now, expect: EXPECTED });
-          const b = reviewApproval(factored, { now, expect: { ...EXPECTED, factors: ["otp"] } });
+          const b = reviewApproval(factored, {
+            now,
+            expect: { ...EXPECTED, factors: ["otp"], factorsConfirmed: true },
+          });
           expect(a.ok && b.ok).toBe(true);
           if (!a.ok || !b.ok) return;
           expect(b.value.display.statement).not.toBe(a.value.display.statement);
@@ -312,7 +315,10 @@ describe("the display (M-5) shows the second factors", () => {
           expect(b.value.display.args).toBe(a.value.display.args);
           // Neither can pass for the other: the app's declaration decides.
           const sneaked = reviewApproval(factored, { now, expect: EXPECTED });
-          const dropped = reviewApproval(plain, { now, expect: { ...EXPECTED, factors: ["otp"] } });
+          const dropped = reviewApproval(plain, {
+            now,
+            expect: { ...EXPECTED, factors: ["otp"], factorsConfirmed: true },
+          });
           expect(!sneaked.ok && sneaked.error.message).toBe(
             "91903 The approval is for another action field=factors",
           );
