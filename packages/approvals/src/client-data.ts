@@ -1,5 +1,6 @@
 import { encodeBase64Url } from "./bytes.js";
 import { fail, ok, type Result } from "./errors.js";
+import { foldName } from "./jcs/fold.js";
 import { lookup, parse } from "./jcs/index.js";
 
 /**
@@ -11,6 +12,13 @@ import { lookup, parse } from "./jcs/index.js";
 
 /** The largest client data read: real ones are a few hundred bytes, and a receipt allows 4096. */
 export const MAX_CLIENT_DATA_BYTES = 4096;
+
+/** The client data members the checks read. */
+const KNOWN_MEMBERS = ["type", "challenge", "origin", "crossOrigin", "topOrigin"] as const;
+const KNOWN_FOLDED = KNOWN_MEMBERS.map((name) => foldName(name));
+
+/** What encoding/json/v2's case-insensitive name matching ignores. */
+const DELIMITERS = /[_-]/g;
 
 export interface ClientDataExpectation {
   /** The challenge the app gave the ceremony, as raw bytes: their base64url text must be the one in the client data. */
@@ -35,7 +43,10 @@ function refuse(check: string): Result<never> {
  * verifier uses:
  *
  * - `clientData`: not an object the strict reader accepts (a duplicate name, invalid UTF-8, a number
- *   that is not an integer anywhere in it, which fails closed as a future member would), or
+ *   that is not an integer anywhere in it, which fails closed as a future member would), or with a
+ *   member whose name is `type`, `challenge`, `origin`, `crossOrigin` or `topOrigin` under Unicode
+ *   simple folding once `_` and `-` are dropped, without being that name (`CrossOrigin`,
+ *   `cross_origin`; a space or a dot is not dropped, so `crossOrigin ` is an unknown member), or
  *   without a string `type`, `challenge` and `origin`, or a `crossOrigin` that is not a boolean;
  * - `type`: not `webauthn.get`;
  * - `challenge`: not the base64url text, without padding, of the expected bytes;
@@ -66,6 +77,17 @@ export function checkClientData(
   const root = parse(body, MAX_CLIENT_DATA_BYTES);
   if (!root.ok || root.value.kind !== "object") return refuse("clientData");
   const c = root.value;
+  // A member that is one of the five names under Unicode simple folding, but not byte for byte, is
+  // refused: a reader that matches names without case (Go's encoding/json into a struct) would read
+  // it as that member, and this one, which looks names up exactly, as an unknown one. Two readings of
+  // one signed document (the Go twin's security review S2-2). encoding/json/v2's case-insensitive
+  // matching also skips "_" and "-", so they are dropped before the comparison, as Go does.
+  for (const { name } of c.members) {
+    const bare = foldName(name.replace(DELIMITERS, ""));
+    for (const [i, known] of KNOWN_MEMBERS.entries()) {
+      if (name !== known && bare === KNOWN_FOLDED[i]) return refuse("clientData");
+    }
+  }
   const type = lookup(c, "type");
   const challenge = lookup(c, "challenge");
   const origin = lookup(c, "origin");
