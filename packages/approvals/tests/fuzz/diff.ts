@@ -60,7 +60,12 @@ const stmtInputArb: fc.Arbitrary<Input> = fc
     fc.nat(80),
     fc.boolean(),
     factorListArb,
-    fc.constantFrom("webauthn-es256", "webauthn-es256+factors", "webauthn-es384", "WEBAUTHN-ES256+FACTORS"),
+    fc.constantFrom(
+      "webauthn-es256",
+      "webauthn-es256+factors",
+      "webauthn-es384",
+      "WEBAUTHN-ES256+FACTORS",
+    ),
   )
   .map(([s, which, bad, time, nonceLen, zero, factors, suite]): Input => {
     const base: StmtIn = {
@@ -107,16 +112,25 @@ const stmtInputArb: fc.Arbitrary<Input> = fc
       case 13: {
         // Another factor list, with or without another suite: the coupling and the list rule.
         // Only a list of strings travels (Go reads []string); the TypeScript side gets the same.
-        const list = Array.isArray(factors) ? factors.filter((f) => typeof f === "string") : undefined;
+        const list = Array.isArray(factors)
+          ? factors.filter((f) => typeof f === "string")
+          : undefined;
         const { factors: _drop, ...rest } = base;
         return {
           op: "stmt",
-          s: { ...rest, ...(list === undefined ? {} : { factors: list }), ...(which === 13 ? { suite } : {}) },
+          s: {
+            ...rest,
+            ...(list === undefined ? {} : { factors: list }),
+            ...(which === 13 ? { suite } : {}),
+          },
         };
       }
       case 14:
         // Two faults: the factors and a text field, so their order is compared.
-        return { op: "stmt", s: { ...base, factors: ["sms"], [stmtFields[nonceLen % 5] as string]: bad } };
+        return {
+          op: "stmt",
+          s: { ...base, factors: ["sms"], [stmtFields[nonceLen % 5] as string]: bad },
+        };
       default:
         return { op: "stmt", s: base };
     }
@@ -170,7 +184,14 @@ const RECEIPT_EDITS: readonly (readonly [Part, string, unknown])[] = [
   ["receipt", "factors", [{ proof: b64(16, 9), type: "sms" }]],
   ["receipt", "factors", [{ proof: b64(16, 9), type: "otp", x: 1 }]],
   ["receipt", "factors", [{ type: "otp" }]],
-  ["receipt", "factors", [{ proof: b64(16, 9), type: "otp" }, { proof: b64(16, 9), type: "otp" }]],
+  [
+    "receipt",
+    "factors",
+    [
+      { proof: b64(16, 9), type: "otp" },
+      { proof: b64(16, 9), type: "otp" },
+    ],
+  ],
   ["receipt", "factors", Array(5).fill({ proof: b64(4, 9), type: "otp" })],
   ["receipt", "factors", (v: string) => JSON.parse(v)],
   ["receipt", "factors", {}],
@@ -232,7 +253,10 @@ const clientInputArb: fc.Arbitrary<Input> = fc
       {
         weight: 1,
         arbitrary: fc.array(
-          fc.tuple(fc.constantFrom("crossOrigin", "topOrigin", "extra"), fc.constantFrom("false", "true", `"x"`)),
+          fc.tuple(
+            fc.constantFrom("crossOrigin", "topOrigin", "extra"),
+            fc.constantFrom("false", "true", `"x"`),
+          ),
           { maxLength: 2 },
         ),
       },
@@ -250,7 +274,12 @@ const clientInputArb: fc.Arbitrary<Input> = fc
     fc.boolean(),
   )
   .map(([challenge, extra, type, originAt, bytes, shuffle]): Input => {
-    const origin = ["https://app.example.org", "https://other.example.org:8443", "https://evil.example", "https://app.example.org/"][originAt] as string;
+    const origin = [
+      "https://app.example.org",
+      "https://other.example.org:8443",
+      "https://evil.example",
+      "https://app.example.org/",
+    ][originAt] as string;
     const members = [
       `"type":${JSON.stringify(type)}`,
       `"challenge":"${encodeBase64Url(challenge)}"`,

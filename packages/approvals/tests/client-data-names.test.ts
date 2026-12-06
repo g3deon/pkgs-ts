@@ -75,7 +75,16 @@ describe("checkClientData: a member that folds to a known name", () => {
   });
 
   it("does not drop other characters: a space, a dot or a digit makes another name", () => {
-    for (const name of ["crossOrigin ", " type", "cross.origin", "type2", "orig in", "_", "-", ""]) {
+    for (const name of [
+      "crossOrigin ",
+      " type",
+      "cross.origin",
+      "type2",
+      "orig in",
+      "_",
+      "-",
+      "",
+    ]) {
       expect(check(member(name)), JSON.stringify(name)).toBe("ok");
     }
   });
@@ -91,7 +100,9 @@ describe("checkClientData: a member that folds to a known name", () => {
     expect(check(`${wrongType}}`)).toBe("type");
     // Even when the exact member it shadows is missing.
     expect(
-      check(`{"type":"webauthn.get","Challenge":"${encodeBase64Url(challenge)}","origin":"${origin}"}`),
+      check(
+        `{"type":"webauthn.get","Challenge":"${encodeBase64Url(challenge)}","origin":"${origin}"}`,
+      ),
     ).toBe("clientData");
   });
 });

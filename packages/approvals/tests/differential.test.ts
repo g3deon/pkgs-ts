@@ -179,10 +179,12 @@ describe("differential: statements", () => {
     expect(mismatches.slice(0, 20)).toEqual([]);
     expect(go.statements.filter((c) => c.error === undefined).length).toBeGreaterThan(200);
     expect(go.statements.filter((c) => c.error !== undefined).length).toBeGreaterThan(200);
-    expect(go.statements.filter((c) => c.factors !== undefined && c.bytes).length).toBeGreaterThan(50);
-    expect(go.statements.filter((c) => c.error?.endsWith("Statement.Factors")).length).toBeGreaterThan(
-      30,
+    expect(go.statements.filter((c) => c.factors !== undefined && c.bytes).length).toBeGreaterThan(
+      50,
     );
+    expect(
+      go.statements.filter((c) => c.error?.endsWith("Statement.Factors")).length,
+    ).toBeGreaterThan(30);
   });
 });
 
@@ -222,8 +224,9 @@ describe("differential: receipts", () => {
         encodeBase64Url(r.webauthn.clientDataJSON) === c.clientDataJSON &&
         encodeBase64Url(r.webauthn.signature) === c.signature &&
         JSON.stringify(r.statement.factors) === JSON.stringify(want.factors) &&
-        JSON.stringify(r.factors?.map((f) => ({ type: f.type, proof: encodeBase64Url(f.proof) }))) ===
-          JSON.stringify(c.factors);
+        JSON.stringify(
+          r.factors?.map((f) => ({ type: f.type, proof: encodeBase64Url(f.proof) })),
+        ) === JSON.stringify(c.factors);
       if (!same) mismatches.push(`#${i}: parsed fields differ`);
     }
     expect(mismatches.slice(0, 20)).toEqual([]);

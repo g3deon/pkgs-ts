@@ -145,7 +145,16 @@ describe("parseStatement with factors", () => {
   });
 
   it("refuses factors that are not 1 to 4 known types, sorted, each once", () => {
-    for (const value of [`[]`, `"otp"`, `null`, `[1]`, `["sms"]`, `["otp","otp"]`, `{}`, `["OTP"]`]) {
+    for (const value of [
+      `[]`,
+      `"otp"`,
+      `null`,
+      `[1]`,
+      `["sms"]`,
+      `["otp","otp"]`,
+      `{}`,
+      `["OTP"]`,
+    ]) {
       expect(reason(json().replace(`"factors":["otp"]`, `"factors":${value}`)), value).toBe(
         "statement/Invalid factors",
       );
@@ -163,9 +172,7 @@ describe("parseStatement with factors", () => {
 
   it("leaves an unknown suite to the verifier, with or without factors", () => {
     expect(reason(json().replace(FACTORS_SUITE, "webauthn-es384"))).toBe("ok");
-    expect(reason(v1().replace(`"suite":"webauthn-es256"`, `"suite":"webauthn-es384"`))).toBe(
-      "ok",
-    );
+    expect(reason(v1().replace(`"suite":"webauthn-es256"`, `"suite":"webauthn-es384"`))).toBe("ok");
   });
 
   it("judges in Go's order: members, factors, text members, suite agreement, type, bytes, times", () => {
@@ -274,7 +281,9 @@ describe("parseReceipt with factors", () => {
       `[{"proof":"${b64(PROOF)}"}]`,
       `[{"type":"otp"}]`,
       `[{"proof":"${b64(PROOF)}","type":"otp","x":1}]`,
-      `[${Array(5).fill(`{"proof":"${b64(PROOF)}","type":"otp"}`).join(",")}]`,
+      `[${Array(5)
+        .fill(`{"proof":"${b64(PROOF)}","type":"otp"}`)
+        .join(",")}]`,
     ]) {
       expect(reason(withFactors(good(), factors)), factors).toBe("receipt/Invalid factors");
     }
@@ -282,9 +291,7 @@ describe("parseReceipt with factors", () => {
 
   it("takes a proof of 1 to 1024 bytes", () => {
     expect(reason(withFactors(good(), proof(`"${b64(new Uint8Array(1).fill(1))}"`)))).toBe("ok");
-    expect(reason(withFactors(good(), proof(`"${b64(new Uint8Array(1024).fill(1))}"`)))).toBe(
-      "ok",
-    );
+    expect(reason(withFactors(good(), proof(`"${b64(new Uint8Array(1024).fill(1))}"`)))).toBe("ok");
   });
 
   it("reads in Go's order: receipt members, keyId, statement, webauthn, factors, agreement", () => {
@@ -330,14 +337,18 @@ describe("buildReceipt with factors", () => {
         factors: [{ type: "otp", proof: PROOF }],
       }),
     );
-    expect(doc.startsWith(`{"factors":[{"proof":"${b64(PROOF)}","type":"otp"}],"keyId":"k_1",`)).toBe(
-      true,
-    );
+    expect(
+      doc.startsWith(`{"factors":[{"proof":"${b64(PROOF)}","type":"otp"}],"keyId":"k_1",`),
+    ).toBe(true);
     expect(must(parseReceipt(doc)).factors).toEqual([{ type: "otp", proof: PROOF }]);
   });
 
   it("refuses a factor statement without its proofs, as Host would", () => {
-    const got = buildReceipt({ statement: factorStatement(), keyId: "k_1", assertion: assertion() });
+    const got = buildReceipt({
+      statement: factorStatement(),
+      keyId: "k_1",
+      assertion: assertion(),
+    });
     expect(failure(got)).toBe(
       "91901 The approval receipt is malformed part=receipt reason=Factors disagree",
     );
@@ -454,9 +465,9 @@ describe("reviewApproval with factors", () => {
 
   it("judges the declaration after the binding and before the arguments", () => {
     const s = bound(factorStatement());
-    expect(failure(review(s, { ...expectAction, nonce: new Uint8Array(16), factors: ["sms"] }))).toBe(
-      "91916 Invalid call to approvals argument=want.IssuedAt",
-    );
+    expect(
+      failure(review(s, { ...expectAction, nonce: new Uint8Array(16), factors: ["sms"] })),
+    ).toBe("91916 Invalid call to approvals argument=want.IssuedAt");
     expect(failure(review(s, { ...expectAction, factors: ["sms"] }, { args: "{" }))).toBe(
       "91916 Invalid call to approvals argument=want.Factors",
     );
