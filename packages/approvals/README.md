@@ -166,7 +166,7 @@ export function main(): string[] {
 | The hashes of arguments and of evidence, with their domain tags | `jcs.Decode`, the executor's typed decoder |
 | The review: arguments, evidence, statement, lifetime and challenge, recomputed | Issuing statements and storing them |
 | What to display: the canonical documents with invisible characters escaped | |
-| The receipt: build and parse, with the server's limits | |
+| The receipt: build and parse, with the server's limits and the second-factor proofs it carries | Checking a second-factor proof (Go's `FactorCheck`) |
 | The client-data checks of WebAuthn section 7.2 | |
 
 ## API
@@ -186,14 +186,14 @@ untrusted input.
 | `statementChallenge(s: Statement): Result<Uint8Array>` | SHA-256(`g3deon.approvals.v1.approval\0` ‖ statement bytes): what the passkey signs |
 | `parseStatement(doc: JsonDocument): Result<Statement>` | A statement document read the way the verifier reads one |
 | `isValidText(text: string): boolean` | The text rule of every identifier: 1 to 128 bytes of ASCII `0x21` to `0x7E` except `"` and `\` |
-| `TAGS`, `LIMITS`, `SUITE_WEBAUTHN_ES256`, `STATEMENT_TYPE` | The constants of the protocol |
+| `TAGS`, `LIMITS`, `SUITE_WEBAUTHN_ES256`, `SUITE_WEBAUTHN_ES256_FACTORS`, `FACTOR_OTP`, `STATEMENT_TYPE` | The constants of the protocol |
 
 A `JsonDocument` is a `Uint8Array` or a `string`. A string must be well-formed Unicode: one with an unpaired
 surrogate is refused as invalid UTF-8, never encoded as U+FFFD.
 
 ```ts
 interface Statement {
-  readonly suite: string;        // "webauthn-es256"
+  readonly suite: string;        // "webauthn-es256", or "webauthn-es256+factors" with factors
   readonly deployment: string;
   readonly host: string;
   readonly proposal: string;
@@ -201,6 +201,7 @@ interface Statement {
   readonly argsHash: Uint8Array;     // 32 bytes, never all zero
   readonly evidenceHash: Uint8Array; // 32 bytes, never all zero
   readonly jobVersion: string;
+  readonly factors?: readonly string[]; // the second factors it requires: ["otp"], or none
   readonly nonce: Uint8Array;        // 16 to 64 bytes
   readonly issuedAt: number;         // whole Unix seconds, 0 to 2^53-1
   readonly expiresAt: number;        // whole Unix seconds, after issuedAt
@@ -210,6 +211,16 @@ interface Statement {
 `statementJson` refuses a statement the verifier would refuse, with the Go twin's fault (an issuer bug
 is found where it is made): another suite is `unsupported_suite`; any other broken field is
 `invalid_call` with the argument named as Go names it (`Statement.Host`), a zero hash among them.
+
+A statement may require second factors (Go's DEVOPS-575): `factors` lists their types, 1 to 4, each
+known and in strictly ascending order, and today the only type is `FACTOR_OTP` (`"otp"`), so the one
+valid list is `["otp"]`. The suite and the list are tied both ways: `webauthn-es256+factors` exactly
+when the list is not empty, `webauthn-es256` when it is left out or empty, so each meaning has one
+encoding. Anything else is `invalid_call` `Statement.Factors`. The member is written between
+`expiresAt` and `host` (RFC 8785 order) and only when the list is not empty, so a statement without
+factors has the very bytes and challenge it had before. `parseStatement` reads `factors` right after
+the members (`Invalid factors`), then the text members, then the suite against the list (`Suite and
+factors disagree`, for the two known suites), then the rest, as Go's `ParseReceipt` does.
 
 ### The review
 
@@ -223,15 +234,17 @@ is found where it is made): another suite is `unsupported_suite`; any other brok
 clock, and returns the first failure of these checks, in the order the Go verifier makes its own:
 
 1. the policy, the clock and the expectation are valid (`invalid_config`, `invalid_call`): the
-   expectation names the deployment, host, proposal, capability and job version, and its nonce, issue
-   time and expiry are all set or all unset;
+   expectation names the deployment, host, proposal, capability and job version, the evidence is a
+   `Uint8Array` (`want.Evidence`: an action with no evidence passes empty bytes), its nonce, issue time
+   and expiry are all set or all unset, and its factors are known types, each once, at most 4
+   (`want.Factors`);
 2. the arguments are acceptable (`invalid_args`);
 3. the statement parses (`malformed`);
-4. its suite is `webauthn-es256` (`unsupported_suite`);
+4. its suite is `webauthn-es256` or `webauthn-es256+factors` (`unsupported_suite`);
 5. it matches, field by field: deployment, host, proposal, capability, job version (against
    `options.expect`), arguments hash and evidence hash (against the arguments and the evidence about to
-   be displayed), then nonce, issue time and expiry (when the binding is set) (`mismatch`, pair
-   `field`);
+   be displayed), factors (against `options.expect.factors`), then nonce, issue time and expiry (when
+   the binding is set) (`mismatch`, pair `field`);
 6. the time: expiry after issue time, issue time no later than the clock plus the skew
    (`not_yet_valid`), the clock before the expiry (`expired`), a lifetime within the maximum
    (`ttl_too_long`);
@@ -248,6 +261,13 @@ statement whose lifetime was moved, so a partial binding is `invalid_call` namin
 lifetime of 5 minutes by default (10 seconds to 15 minutes), a clock skew of 30 seconds by default (0 to
 2 minutes); 0 or left out takes the default, as in Go.
 
+`options.expect.factors` is the second factors the app's own policy requires for the action, never
+read from the request. Left out or empty means none. The statement must require exactly these
+(`mismatch`, `field=factors`): an app that declares none refuses a statement that requires one, and an
+app that declares one refuses a statement that requires none. The review checks no proof (the app
+holds none); once it passes, the person enters the code and the calling system makes the proof that
+goes into the receipt. The factors are part of the displayed statement.
+
 On success the review gives the parsed `statement`, the recomputed `challenge` (the bytes for
 `publicKey.challenge`), the exact `canonical` texts of the statement and the arguments, the same two
 texts as `display` with invisible and reordering characters escaped (and to be drawn with a pinned direction, see "What is displayed"), and `lifetimeSeconds` and `secondsLeft`.
@@ -256,15 +276,25 @@ texts as `display` with invisible and reordering characters escaped (and to be d
 
 | | |
 |---|---|
-| `buildReceipt({ statement, keyId, assertion }): Result<string>` | The receipt document, members in RFC 8785 order, read back by `parseReceipt` before it is returned |
+| `buildReceipt({ statement, keyId, assertion, factors? }): Result<string>` | The receipt document, members in RFC 8785 order, read back by `parseReceipt` before it is returned |
 | `parseReceipt(doc: JsonDocument): Result<Receipt>` | A receipt read as Go's `ParseReceipt` reads it |
 | `checkClientData(clientDataJSON, { challenge, origins }): Result<ClientData>` | The client-data steps of WebAuthn section 7.2 |
-| `RECEIPT_LIMITS`, `MAX_CLIENT_DATA_BYTES` | 16 KiB receipt; authenticator data 37 to 1024 bytes, client data 1 to 4096, signature 8 to 72 |
+| `RECEIPT_LIMITS`, `MAX_CLIENT_DATA_BYTES` | 16 KiB receipt; authenticator data 37 to 1024 bytes, client data 1 to 4096, signature 8 to 72; 1 to 4 factor proofs of 1 to 1024 bytes |
 
-`parseReceipt` requires every member and refuses any other (so `factors`, reserved for a second factor,
-is refused in v1), holds every byte field to its one canonical base64url spelling and its length, and
-refuses a zero hash. `checkClientData` names the first failing check as `assertion` with the pair
-`check`: `clientData`, `type`, `challenge`, `origin`, `topOrigin` or `crossOrigin`.
+`parseReceipt` requires every member but `factors` and refuses any other, holds every byte field to its
+one canonical base64url spelling and its length, and refuses a zero hash. Its steps, each with its own
+`part`: the JSON, the receipt's members, the key ID, the statement (above), the WebAuthn assertion,
+the receipt's `factors` (1 to 4 objects of exactly `proof` and `type`, a known type and a proof of 1 to
+1024 bytes, else `Invalid factors`), and last the proofs against the statement: one per factor, in the
+statement's order, present exactly when the statement has factors (`Factors disagree`). A receipt's
+`factors` are `FactorProof`s, `{ type, proof }`, the opaque proofs the calling system made after
+checking the code; `buildReceipt` takes them in `factors` and writes none for a left-out or empty list.
+
+`checkClientData` names the first failing check as `assertion` with the pair `check`: `clientData`,
+`type`, `challenge`, `origin`, `topOrigin` or `crossOrigin`. A member whose name, with `_` and `-`
+dropped, folds (Unicode simple case folding) to one of the names it reads (`type`, `challenge`,
+`origin`, `crossOrigin`, `topOrigin`) without being that name byte for byte is refused as `clientData`
+(Go's S2-2): a reader that folds names, or drops those characters, would take it for the real one.
 
 ### Encodings
 
@@ -356,7 +386,7 @@ of combining marks from drawing over its neighbours. Show `canonical` bytes as h
 |---|---|---|
 | 91901 | `malformed` | `part` (`json`, `receipt`, `statement`, `webauthn`), `reason` |
 | 91902 | `unsupported_suite` | |
-| 91903 | `mismatch` | `field` (`deployment`, `host`, `proposal`, `capability`, `jobVersion`, `argsHash`, `evidenceHash`, `nonce`, `issuedAt`, `expiresAt`, and `challenge` in the review) |
+| 91903 | `mismatch` | `field` (`deployment`, `host`, `proposal`, `capability`, `jobVersion`, `argsHash`, `evidenceHash`, `factors`, `nonce`, `issuedAt`, `expiresAt`, and `challenge` in the review) |
 | 91904 | `expired` | |
 | 91905 | `not_yet_valid` | |
 | 91906 | `ttl_too_long` | |
@@ -366,7 +396,7 @@ of combining marks from drawing over its neighbours. Show `canonical` bytes as h
 | 91917 | `invalid_args` | `reason` |
 
 The Go fault codes for what only the server can raise (an untrusted key, a replay, a bad counter, a
-manifest) are not defined here.
+failed factor check (91919), a manifest) are not defined here.
 
 ## Security considerations
 
@@ -404,15 +434,16 @@ here is a bug in one of the two.
 - `fixtures/approvals/differential.json` is Go's answer to a large deterministic corpus, generated by
   `tools/approvals-fixtures` running the real package (`scripts/gen-fixtures.sh`): documents (random,
   mutated and hand-picked) through `Parse`, `Canonicalize` and `ArgsHash`; broken statements with the
-  fault text; receipts and every kind of damage to one through `ParseReceipt`; client data through the
+  fault text, with and without factors; receipts, factor proofs and every kind of damage to one through
+  `ParseReceipt`; client data (folded member names among it) through the
   client-data stage of `VerifyAssertion`; and a digest of the case-folding key of every code point from
   U+0000 to U+10FFFF. The TypeScript answers must be the same.
 - The case-folding table (`src/jcs/fold-table.ts`) is generated from Go's `unicode.SimpleFold` by
   `tools/foldtable`: JavaScript has no simple-folding function and its Unicode version moves with the
   engine, so the reference's own table is committed.
 
-The Go package is on the `feat/approvals` branch of `g3deon/pkgs` at the time of writing; the commit the
-fixtures come from is in `fixtures/sources.json`.
+The fixtures come from the Go package's release `approvals/v0.1.0` of `g3deon/pkgs` (on `main`);
+`fixtures/sources.json` records the commit.
 
 Differences, all of idiom: operations return `Result` instead of `(value, error)`; times are whole Unix
 seconds as `number` instead of `time.Time`; hashes and nonces are `Uint8Array`; the text of a document
