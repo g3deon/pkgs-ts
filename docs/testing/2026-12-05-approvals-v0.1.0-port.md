@@ -102,3 +102,29 @@ been checked.
    `Statement` or `Receipt` is a plain object, so `console.log` prints its bytes, factor proofs
    included. No `toString`/`inspect` was invented. Founder: decide whether the TS values need a
    redacting form.
+
+## Results
+
+All results are from this Windows machine on 2026-12-05, with Go 1.27.4 (Unicode 17.0.0), bun 1.4.4 and
+Node 24.
+
+- **Fixtures.** `vectors.json` is copied byte for byte from the tag. `differential.json` was regenerated
+  with `scripts/gen-fixtures.sh approvals` (`PKGS_APPROVALS=../pkgs-ts-goref` at `e4388a9`). It holds
+  7397 jcs cases, 1020 statements (120 with factors, 200 factor breaks), 1020 receipts and 797
+  client-data cases. Both sha256 values are in `fixtures/sources.json`.
+- **Unit tests.** `@g3deon/approvals` has 427 tests in 19 files, outside `tests/fuzz`. That includes 156
+  blind tests, 51 of them new in `blind/factors.test.ts`.
+- **Fuzz tests.** There are 34 tests in 4 files. New this release: the M-5 hard gate (two statements
+  that differ only in factors never share a display, and the review refuses factors the app did not
+  declare), and round trips of factor statements and receipts with proofs.
+- **Live differential.** `bun packages/approvals/tests/fuzz/diff.ts 200000` (seed 1222679649) ran
+  200000 inputs in 35.6 s with 0 mismatches:
+  - jcs 91983;
+  - receipt 46460, of which 2099 statement `Invalid factors`, 829 `Suite and factors disagree`, 1877
+    receipt `Invalid factors` and 442 `Factors disagree`;
+  - client 30976, with every check reached;
+  - stmt 30581, of which 3247 `Statement.Factors`.
+- **Order tests.** The documents of the A5 order tests (`hardening.test.ts`) and of the new factor
+  order tests (`factors.test.ts`) were sent to the oracle as receipts: 24 documents, 0 differences.
+  `"factors":null` in a statement and in a receipt, and repeated proofs, also agree with Go.
+- **Permissions.** Unchanged and green: 997 unit and 15 fuzz tests.
