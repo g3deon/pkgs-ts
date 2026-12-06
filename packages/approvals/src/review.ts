@@ -224,7 +224,11 @@ function checkExpectation(expect: Expectation, evidence: unknown): Result<Checke
     capability: expect.capability,
     jobVersion: expect.jobVersion,
     factors: expect.factors,
-    factorsConfirmed: expect.factorsConfirmed as unknown,
+    // Own members only: an inherited `true` (a polluted prototype, an object made with
+    // Object.create) must never open the ceremony gate.
+    factorsConfirmed: (Object.hasOwn(expect, "factorsConfirmed")
+      ? expect.factorsConfirmed
+      : undefined) as unknown,
     nonce: expect.nonce,
     issuedAt: expect.issuedAt,
     expiresAt: expect.expiresAt,
@@ -342,7 +346,11 @@ export function reviewApproval(
     return fail("invalid_call", { argument: "now" });
   }
 
-  const want = checkExpectation(options.expect, request.evidence);
+  // The request's byte members are read once, so what is judged is what is compared and hashed,
+  // whatever a getter does.
+  const evidence: unknown = request.evidence;
+  const sentChallenge: unknown = request.challenge;
+  const want = checkExpectation(options.expect, evidence);
   if (!want.ok) return want;
 
   const args = canonicalizeArgs(request.args, LIMITS.maxArgsBytes);
@@ -362,7 +370,7 @@ export function reviewApproval(
   const recomputed = reviewedStatement(s);
   if (!recomputed.ok) return recomputed;
   const received =
-    typeof request.challenge === "string" ? decodeBase64Url(request.challenge) : request.challenge;
+    typeof sentChallenge === "string" ? decodeBase64Url(sentChallenge) : sentChallenge;
   if (!(received instanceof Uint8Array) || !equalBytes(received, recomputed.value.challenge)) {
     return mismatch("challenge");
   }
@@ -374,7 +382,7 @@ export function reviewApproval(
     ["capability", s.capability === want.value.capability],
     ["jobVersion", s.jobVersion === want.value.jobVersion],
     ["argsHash", equalBytes(s.argsHash, argsDigestBytes)],
-    ["evidenceHash", equalBytes(s.evidenceHash, evidenceHash(request.evidence))],
+    ["evidenceHash", equalBytes(s.evidenceHash, evidenceHash(evidence as Uint8Array))],
     ["factors", sameList(s.factors ?? [], want.value.factorTypes)],
     ["nonce", want.value.nonce === undefined || equalBytes(s.nonce, want.value.nonce)],
     ["issuedAt", want.value.issuedAt === undefined || s.issuedAt === want.value.issuedAt],

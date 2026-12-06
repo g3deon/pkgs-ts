@@ -608,6 +608,63 @@ describe("reviewApproval's ceremony gate, expect.factorsConfirmed", () => {
     expect(failure(review(s, { ...action, factors: ["otp"] }, { statement: "{}" }))).toBe(GATE);
   });
 
+  it("opens the gate only on an own factorsConfirmed, never an inherited one", () => {
+    const s = bound(factorStatement());
+    const inherited = Object.assign(Object.create({ factorsConfirmed: true }), {
+      ...action,
+      factors: ["otp"],
+    });
+    expect(failure(review(s, inherited))).toBe(GATE);
+    const proto = Object.prototype as Record<string, unknown>;
+    proto["factorsConfirmed"] = true;
+    try {
+      expect(failure(review(s, { ...action, factors: ["otp"] }))).toBe(GATE);
+    } finally {
+      delete proto["factorsConfirmed"];
+    }
+    expect(failure(review(s, { ...action, factors: ["otp"], factorsConfirmed: true }))).toBe("ok");
+  });
+
+  it("reads expect.factors once", () => {
+    let reads = 0;
+    const expect_ = {
+      ...action,
+      factorsConfirmed: true,
+      get factors() {
+        reads++;
+        return reads === 1 ? ["otp"] : [];
+      },
+    };
+    const got = review(bound(factorStatement()), expect_);
+    expect(reads).toBe(1);
+    expect(failure(got)).toBe("ok");
+  });
+
+  it("reads the request's evidence and challenge once", () => {
+    const s = bound(factorStatement());
+    const expect_ = { ...action, factors: ["otp"], factorsConfirmed: true };
+    let evidenceReads = 0;
+    let challengeReads = 0;
+    const goodChallenge = must(statementChallenge(s));
+    // Built here, not through review(): spreading the request would call the getters before the
+    // package sees them.
+    const request = {
+      statement: must(statementJson(s)),
+      args,
+      get evidence() {
+        evidenceReads++;
+        return evidenceReads === 1 ? evidence : "x";
+      },
+      get challenge() {
+        challengeReads++;
+        return challengeReads === 1 ? goodChallenge : "x";
+      },
+    };
+    const got = reviewApproval(request as never, { now: 1764699900, expect: expect_ as never });
+    expect([evidenceReads, challengeReads]).toEqual([1, 1]);
+    expect(failure(got)).toBe("ok");
+  });
+
   it("reads factorsConfirmed once, as it reads the factors", () => {
     let reads = 0;
     const expect_ = {
