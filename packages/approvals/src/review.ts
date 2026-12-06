@@ -112,8 +112,12 @@ export interface ExpectedAction {
    * Left out or empty means none. The statement must require exactly these, no more and no fewer
    * (`mismatch`, field `factors`), as Go's `Expected.Factors` has it: an app that declares none never
    * accepts a statement that requires one, and a statement that requires none is refused by an app
-   * that declares one. The app holds no proof to check: once the review passes, the app has the
-   * person enter the code and the calling system makes the proof that goes into the receipt.
+   * that declares one.
+   *
+   * These are the types alone, never a check (decided by the founder on 2026-12-05): Go's
+   * `Expected.Factors` pairs each type with a `Check`, and a check needs the code's secret, which
+   * must never be in the browser. The calling system's server checks the code and makes the proof
+   * that goes into the receipt; the app only declares which factors the action needs, fail-closed.
    */
   readonly factors?: readonly string[] | undefined;
 }

@@ -264,9 +264,14 @@ lifetime of 5 minutes by default (10 seconds to 15 minutes), a clock skew of 30 
 `options.expect.factors` is the second factors the app's own policy requires for the action, never
 read from the request. Left out or empty means none. The statement must require exactly these
 (`mismatch`, `field=factors`): an app that declares none refuses a statement that requires one, and an
-app that declares one refuses a statement that requires none. The review checks no proof (the app
-holds none); once it passes, the person enters the code and the calling system makes the proof that
-goes into the receipt. The factors are part of the displayed statement.
+app that declares one refuses a statement that requires none. The factors are part of the displayed
+statement.
+
+`options.expect.factors` is the factor types alone, fail-closed, and never a check (decided by the
+founder on 2026-12-05). Go's `Expected.Factors` pairs each type with a `Check`, which needs the code's
+secret (an OTP secret, say), and that secret must never be in the browser. So the package has no
+`check` function and checks no proof: the calling system's server sends the code, checks it and makes
+the proof that goes into the receipt (see "Receipt and client data").
 
 On success the review gives the parsed `statement`, the recomputed `challenge` (the bytes for
 `publicKey.challenge`), the exact `canonical` texts of the statement and the arguments, the same two

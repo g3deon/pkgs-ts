@@ -526,3 +526,49 @@ describe("reviewApproval with factors", () => {
     expect(failure(review(empty, expectAction, { evidence: new Uint8Array(0) }))).toBe("ok");
   });
 });
+// Decided by the founder on 2026-12-05: expect.factors is the factor types alone, fail-closed, and
+// the package has no check: the code's secret must never be in the browser.
+describe("expect.factors, types only and fail-closed", () => {
+  const args = `{"contactId":"c_42"}`;
+  const evidence = text("evidence");
+  const action = {
+    deployment: "mejia-prod",
+    host: "host_01",
+    proposal: "p_123",
+    capability: "crm.contacts.update",
+    jobVersion: "7",
+  };
+  const s = {
+    ...factorStatement(),
+    argsHash: must(argsHash(args)),
+    evidenceHash: evidenceHash(evidence),
+  };
+  const review = (expect: Record<string, unknown>) =>
+    reviewApproval(
+      {
+        statement: must(statementJson(s)),
+        args,
+        evidence,
+        challenge: must(statementChallenge(s)),
+      },
+      { now: 1764699900, expect: expect as never },
+    );
+
+  it("refuses Go's {type, check} pairs: a declaration is the types alone", () => {
+    for (const factors of [[{ type: "otp", check: () => true }], [{ type: "otp" }]]) {
+      expect(failure(review({ ...action, factors }))).toBe(
+        "91916 Invalid call to approvals argument=want.Factors",
+      );
+    }
+  });
+
+  it("has no check member to hand a secret to", () => {
+    expect(failure(review({ ...action, factors: ["otp"], check: () => true }))).toBe(
+      "91916 Invalid call to approvals argument=expect",
+    );
+  });
+
+  it("treats an absent declaration as none, so an undeclared factor statement is refused", () => {
+    expect(failure(review(action))).toBe("91903 The approval is for another action field=factors");
+  });
+});
