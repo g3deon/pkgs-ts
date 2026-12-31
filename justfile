@@ -1,3 +1,10 @@
+# The name every G3deon project shares.
+alias format := fix
+
+# List the recipes.
+default:
+    @just --list
+
 # Install the workspace's dependencies.
 install:
     bun install
@@ -5,6 +12,22 @@ install:
 # Everything CI runs: lint, type check, tests, build.
 check:
     bun run check
+
+# Build every package.
+build:
+    bun run build
+
+# Run the tests of every package.
+test:
+    bun run test
+
+# Lint with Biome.
+lint:
+    bun run lint
+
+# Type-check.
+typecheck:
+    bun run typecheck
 
 # Fix formatting and the lint fixes Biome is sure of.
 fix:

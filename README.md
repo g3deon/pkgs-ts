@@ -112,9 +112,9 @@ Bun workspaces, TypeScript in strict mode (`noUncheckedIndexedAccess`, `exactOpt
 Biome, Vitest. From the root:
 
 ```sh
-bun install
-bun run check      # lint, type check, tests, build
-bun run bench      # the benchmarks of each package
+just install       # dependencies
+just check         # lint, type check, tests, build
+just bench         # the benchmarks of each package
 ```
 
 The tests need nothing but Node: the Go fixtures are committed. Regenerating them needs Go and a checkout
